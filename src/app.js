@@ -180,6 +180,7 @@ async function showMcpSettings() {
   document.querySelector('#mcp-url').value = settings.url;
   document.querySelector('#mcp-stdio-config').value = JSON.stringify({ mcpServers: { catchlinger: { command: settings.stdio_command, env: { CATCHLINGER_DATA_DIR: settings.data_dir } } } }, null, 2);
   document.querySelector('#mcp-data-dir').value = settings.data_dir;
+  document.querySelector('#mcp-log-path').value = settings.stdio_log_path;
   showSettingsFeedback('mcp', settings.error || '');
 }
 document.querySelector('#open-mcp').addEventListener('click', async () => {

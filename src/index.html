@@ -136,6 +136,8 @@
       <p class="hint">适合通过 command 启动 MCP 程序的客户端。将下方配置复制到客户端配置文件，客户端会按需启动 cl-mcp.exe，直接访问拾藏的本地数据。</p>
       <label>客户端配置<textarea id="mcp-stdio-config" rows="6" readonly spellcheck="false"></textarea></label>
       <p class="hint">使用 stdio 时无需运行拾藏主程序，也无需启用 HTTP 服务。配置中的数据目录与当前应用一致；应用更新或数据目录变更后请重新复制配置。</p>
+      <label>stdio 日志文件<input id="mcp-log-path" readonly></label>
+      <p class="hint">记录进程启动、工具调用和结果；网址仅记录到路径，不记录查询参数、API Key 或文章内容。若客户端未启动程序，日志中不会有该次调用。</p>
     </section>
   </form>
 </dialog>

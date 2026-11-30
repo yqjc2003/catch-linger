@@ -30,6 +30,7 @@ pub struct McpSettings {
     url: &'static str,
     stdio_command: String,
     data_dir: String,
+    stdio_log_path: String,
     error: Option<String>,
 }
 
@@ -132,6 +133,12 @@ impl LocalServer {
         &self,
         Parameters(args): Parameters<CaptureUrl>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
+        let logged_url = crate::stdio_mcp::log_url(&args.url);
+        crate::stdio_mcp::log_event(
+            "tool_started",
+            serde_json::json!({"tool":"catchlinger_save", "url":logged_url}),
+        );
+        let result: Result<CallToolResult, rmcp::ErrorData> = async {
         let url = Url::parse(args.url.trim())
             .map_err(|_| rmcp::ErrorData::invalid_params("请输入有效的 HTTP(S) 网址", None))?;
         if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
@@ -152,6 +159,7 @@ impl LocalServer {
             })
             .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
         if exists {
+            crate::stdio_mcp::log_event("save_result", serde_json::json!({"url":logged_url, "status":"exists"}));
             return Ok(CallToolResult::success(vec![ContentBlock::text(
                 serde_json::json!({"url": normalized, "status": "exists"}).to_string(),
             )]));
@@ -199,18 +207,44 @@ impl LocalServer {
         if created {
             let _ = self.app.emit("collection-changed", ());
         }
+        crate::stdio_mcp::log_event("save_result", serde_json::json!({"url":logged_url, "status":if created { "created" } else { "exists" }, "has_warning": warning.is_some()}));
         Ok(CallToolResult::success(vec![ContentBlock::text(serde_json::json!({"url": normalized, "title": title, "status": if created { "created" } else { "exists" }, "warning": warning}).to_string())]))
+        }.await;
+        if let Err(error) = &result {
+            crate::stdio_mcp::log_event(
+                "tool_error",
+                serde_json::json!({"tool":"catchlinger_save", "url":logged_url, "message":error.message}),
+            );
+        }
+        result
     }
 
     #[tool(description = "List the tags already available in the local collection.")]
     fn catchlinger_list_tags(&self) -> Result<CallToolResult, rmcp::ErrorData> {
-        let conn = database(&self.app)
-            .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
-        let tags = crate::list_desktop_tags_in_db(&conn)
-            .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
-        Ok(CallToolResult::success(vec![ContentBlock::text(
-            serde_json::json!({"tags": tags}).to_string(),
-        )]))
+        crate::stdio_mcp::log_event(
+            "tool_started",
+            serde_json::json!({"tool":"catchlinger_list_tags"}),
+        );
+        let result: Result<CallToolResult, rmcp::ErrorData> = (|| {
+            let conn = database(&self.app)
+                .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+            let tags = crate::list_desktop_tags_in_db(&conn)
+                .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+            Ok(CallToolResult::success(vec![ContentBlock::text(
+                serde_json::json!({"tags": tags}).to_string(),
+            )]))
+        })();
+        match &result {
+            Ok(_) => crate::stdio_mcp::log_event(
+                "tool_completed",
+                serde_json::json!({"tool":"catchlinger_list_tags"}),
+            ),
+            Err(error) => crate::stdio_mcp::log_event(
+                "tool_error",
+                serde_json::json!({"tool":"catchlinger_list_tags", "message":error.message}),
+            ),
+        }
+        result
     }
 
     #[tool(description = "Search the local collection by title, tag, or saved text.")]
@@ -218,14 +252,31 @@ impl LocalServer {
         &self,
         Parameters(args): Parameters<SearchQuery>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        let conn = database(&self.app)
-            .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
-        let items = crate::search_items(&conn, args.query.as_deref().unwrap_or(""))
-            .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
-        Ok(CallToolResult::success(vec![ContentBlock::text(
-            serde_json::to_string(&items)
-                .map_err(|error| rmcp::ErrorData::internal_error(error.to_string(), None))?,
-        )]))
+        crate::stdio_mcp::log_event(
+            "tool_started",
+            serde_json::json!({"tool":"catchlinger_search"}),
+        );
+        let result: Result<CallToolResult, rmcp::ErrorData> = (|| {
+            let conn = database(&self.app)
+                .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+            let items = crate::search_items(&conn, args.query.as_deref().unwrap_or(""))
+                .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+            Ok(CallToolResult::success(vec![ContentBlock::text(
+                serde_json::to_string(&items)
+                    .map_err(|error| rmcp::ErrorData::internal_error(error.to_string(), None))?,
+            )]))
+        })();
+        match &result {
+            Ok(_) => crate::stdio_mcp::log_event(
+                "tool_completed",
+                serde_json::json!({"tool":"catchlinger_search"}),
+            ),
+            Err(error) => crate::stdio_mcp::log_event(
+                "tool_error",
+                serde_json::json!({"tool":"catchlinger_search", "message":error.message}),
+            ),
+        }
+        result
     }
 }
 
@@ -303,6 +354,11 @@ pub fn get_mcp_settings(app: tauri::AppHandle) -> Result<McpSettings, String> {
         url: MCP_URL,
         stdio_command: crate::stdio_mcp::install_bridge(&app)?,
         data_dir: crate::data_dir(&app)?.to_string_lossy().into_owned(),
+        stdio_log_path: crate::data_dir(&app)?
+            .join("logs")
+            .join("cl-mcp.log")
+            .to_string_lossy()
+            .into_owned(),
         error,
     })
 }

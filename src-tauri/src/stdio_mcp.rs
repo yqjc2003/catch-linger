@@ -1,4 +1,53 @@
 use rmcp::ServiceExt;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::sync::{Mutex, OnceLock};
+
+static LOG_PATH: OnceLock<std::path::PathBuf> = OnceLock::new();
+static LOG_LOCK: Mutex<()> = Mutex::new(());
+
+fn init_log(app: &tauri::AppHandle) -> Result<(), String> {
+    let dir = crate::data_dir(app)?.join("logs");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 MCP 日志目录：{e}"))?;
+    let path = dir.join("cl-mcp.log");
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| format!("无法打开 MCP 日志：{e}"))?;
+    let _ = LOG_PATH.set(path);
+    Ok(())
+}
+
+pub(crate) fn log_event(event: &str, details: Value) {
+    let Some(path) = LOG_PATH.get() else {
+        return;
+    };
+    let Ok(_guard) = LOG_LOCK.lock() else {
+        return;
+    };
+    let entry = json!({"time": chrono::Local::now().to_rfc3339(), "pid": std::process::id(), "event": event, "details": details});
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "{entry}");
+    }
+}
+
+pub(crate) fn log_url(raw: &str) -> String {
+    match url::Url::parse(raw.trim()) {
+        Ok(mut url) if matches!(url.scheme(), "http" | "https") => {
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+            url.set_query(None);
+            url.set_fragment(None);
+            url.to_string()
+        }
+        _ => "<invalid>".into(),
+    }
+}
 
 pub fn is_stdio_executable() -> bool {
     std::env::current_exe()
@@ -49,16 +98,29 @@ pub fn run() -> Result<(), String> {
     let app = tauri::Builder::default()
         .build(context)
         .map_err(|e| format!("无法初始化本地 MCP：{e}"))?;
+    if let Err(error) = init_log(app.handle()) {
+        eprintln!("{error}");
+    }
+    log_event(
+        "process_started",
+        json!({ "data_dir": crate::data_dir(app.handle()).ok().map(|path| path.to_string_lossy().into_owned()) }),
+    );
     let server = crate::local_mcp::LocalServer::new(app.handle().clone());
-    tauri::async_runtime::block_on(async move {
+    let result = tauri::async_runtime::block_on(async move {
         let service = server
             .serve(rmcp::transport::stdio())
             .await
             .map_err(|e| format!("MCP 启动失败：{e}"))?;
+        log_event("service_ready", json!({}));
         service
             .waiting()
             .await
             .map_err(|e| format!("MCP 服务失败：{e}"))?;
         Ok(())
-    })
+    });
+    match &result {
+        Ok(()) => log_event("process_stopped", json!({})),
+        Err(error) => log_event("service_error", json!({"message": error})),
+    }
+    result
 }
