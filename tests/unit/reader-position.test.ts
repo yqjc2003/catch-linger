@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captureReadingPosition, readingScrollTop, waitForReaderImages } from '../../desktop/reader-position.mjs';
+import { captureReadingPosition, readingScrollTop, waitForReaderImages } from '../../src/reader-position.mjs';
 
 describe('阅读位置', () => {
   it('切换宽度导致正文重新换行时保持同一段及其相对位置', () => {

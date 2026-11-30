@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countTagItems, matchesLibraryView, toggleTag } from '../../desktop/library-filter.mjs';
+import { countTagItems, matchesLibraryView, toggleTag } from '../../src/library-filter.mjs';
 
 describe('桌面收藏筛选', () => {
   const item = { tags: ['工具', 'Rust'], liked: true, archived: false, note_count: 0, content_type: 'article' };

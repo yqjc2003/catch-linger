@@ -527,34 +527,36 @@ fn build_ai_request(
 
 async fn call_ai(
     client: &reqwest::Client,
+    api_url: &str,
     key: &str,
     request: &serde_json::Value,
 ) -> Result<ModelResult, String> {
     let response = client
-        .post("https://api.deepseek.com/chat/completions")
+        .post(format!("{api_url}/chat/completions"))
         .bearer_auth(key)
         .json(request)
         .send()
         .await
-        .map_err(|_| "无法连接 DeepSeek，请检查网络".to_string())?;
+        .map_err(|_| "无法连接 AI 服务，请检查地址和网络".to_string())?;
     if !response.status().is_success() {
         return Err(format!(
-            "DeepSeek 请求失败（{}），请检查 API Key、模型和账户额度",
+            "AI 请求失败（{}），请检查 API Key、模型和账户额度",
             response.status().as_u16()
         ));
     }
     let data: serde_json::Value = response
         .json()
         .await
-        .map_err(|_| "DeepSeek 返回了无效响应".to_string())?;
+        .map_err(|_| "AI 服务返回了无效响应".to_string())?;
     let content = data["choices"][0]["message"]["content"]
         .as_str()
-        .ok_or("DeepSeek 未返回解析结果")?;
-    serde_json::from_str(content).map_err(|_| "DeepSeek 返回的摘要或标签格式无效".into())
+        .ok_or("AI 服务未返回解析结果")?;
+    serde_json::from_str(content).map_err(|_| "AI 返回的摘要或标签格式无效".into())
 }
 
 pub async fn analyze(
     raw_url: &str,
+    api_url: &str,
     model: &str,
     key: &str,
     available_tags: &[String],
@@ -580,12 +582,12 @@ pub async fn analyze(
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "无法创建 AI 网络连接".to_string())?;
-    let first = call_ai(&ai_client, key, &request).await;
+    let first = call_ai(&ai_client, api_url, key, &request).await;
     let first = if format_markdown
-        && matches!(&first, Err(message) if message == "DeepSeek 返回的摘要或标签格式无效")
+        && matches!(&first, Err(message) if message == "AI 返回的摘要或标签格式无效")
     {
         let retry = build_ai_request(model, &title, &text, available_tags, false);
-        call_ai(&ai_client, key, &retry).await
+        call_ai(&ai_client, api_url, key, &retry).await
     } else {
         first
     };
@@ -611,7 +613,7 @@ pub async fn analyze(
     let summary = result.summary.trim().to_string();
     if summary.is_empty() || summary.chars().count() > 2000 {
         warning = Some(format!(
-            "{}DeepSeek 摘要为空或过长；已保留提取的内容，可手工填写摘要和标签。",
+            "{}AI 摘要为空或过长；已保留提取的内容，可手工填写摘要和标签。",
             warning.unwrap_or_default()
         ));
         return Ok(Analysis {

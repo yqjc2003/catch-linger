@@ -17,7 +17,7 @@ describe('本地收录 Skill', () => {
       req.on('data', (chunk) => { raw += chunk; });
       req.on('end', () => {
         const message = JSON.parse(raw); methods.push(message.method);
-        if (req.headers.authorization !== 'Bearer test-token') { res.writeHead(403).end(); return; }
+        if (req.headers.authorization) { res.writeHead(403).end(); return; }
         if (!('id' in message)) { res.writeHead(202).end(); return; }
         const result = message.method === 'tools/call'
           ? { content: [{ type: 'text', text: JSON.stringify({ url: message.params.arguments.url, status: message.id === 2 ? 'created' : 'exists' }) }] }
@@ -28,16 +28,13 @@ describe('本地收录 Skill', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     if (!address || typeof address === 'string') throw Error('本地测试服务启动失败');
-    const previousToken = process.env.CATCHLINGER_MCP_TOKEN;
     const previousUrl = process.env.CATCHLINGER_MCP_URL;
-    process.env.CATCHLINGER_MCP_TOKEN = 'test-token';
     process.env.CATCHLINGER_MCP_URL = `http://127.0.0.1:${address.port}/mcp`;
     try {
       const results = await capture(['https://example.com/a', 'https://example.com/b']);
       expect(results.map((result: { status: string }) => result.status)).toEqual(['created', 'exists']);
       expect(methods).toEqual(['initialize', 'notifications/initialized', 'tools/call', 'tools/call']);
     } finally {
-      if (previousToken === undefined) delete process.env.CATCHLINGER_MCP_TOKEN; else process.env.CATCHLINGER_MCP_TOKEN = previousToken;
       if (previousUrl === undefined) delete process.env.CATCHLINGER_MCP_URL; else process.env.CATCHLINGER_MCP_URL = previousUrl;
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }

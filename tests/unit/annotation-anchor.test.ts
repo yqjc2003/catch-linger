@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { annotationPopoverPosition, annotationsAtPoint, resolveTextOffsets } from '../../desktop/annotation-anchor.mjs';
+import { annotationPopoverPosition, annotationsAtPoint, resolveTextOffsets } from '../../src/annotation-anchor.mjs';
 
 describe('批注原文定位', () => {
   it('按 UTF-16 偏移定位选中的文本和代码', () => {

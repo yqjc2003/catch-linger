@@ -3,7 +3,7 @@
   "productName": "拾藏",
   "version": "0.1.0",
   "identifier": "tech.sxyicheng.catchlinger",
-  "build": { "frontendDist": "../desktop" },
+  "build": { "frontendDist": "../src" },
   "app": {
     "withGlobalTauri": true,
     "windows": [{ "title": "拾藏", "width": 1100, "height": 760, "minWidth": 680, "minHeight": 480 }],

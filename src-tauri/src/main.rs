@@ -5,12 +5,13 @@ mod assets;
 mod content_kind;
 mod local_mcp;
 mod markdown;
+mod stdio_mcp;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use url::Url;
 
 static DATABASE_INIT: Mutex<()> = Mutex::new(());
@@ -103,8 +104,42 @@ fn database(app: &tauri::AppHandle) -> Result<Connection, String> {
         .lock()
         .map_err(|_| "无法初始化本地数据库".to_string())?;
     let conn = Connection::open(data_dir(app)?.join("trove.sqlite3")).map_err(|e| e.to_string())?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     initialize_database(&conn)?;
     Ok(conn)
+}
+
+fn database_version(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("PRAGMA data_version", [], |row| row.get(0))
+}
+
+// A persistent connection can detect commits from independent stdio MCP processes.
+fn watch_database_changes(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut connection: Option<Connection> = None;
+        let mut previous = None;
+        loop {
+            if connection.is_none() {
+                connection = database(&app).ok();
+                previous = None;
+            }
+            if let Some(conn) = connection.as_ref() {
+                match database_version(conn) {
+                    Ok(version) => {
+                        if previous.is_some_and(|last| last != version) {
+                            let _ = app.emit("collection-changed", ());
+                        }
+                        previous = Some(version);
+                    }
+                    Err(_) => {
+                        connection = None;
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    });
 }
 
 fn initialize_database(conn: &Connection) -> Result<(), String> {
@@ -243,8 +278,9 @@ fn initialize_database(conn: &Connection) -> Result<(), String> {
 
 #[derive(Serialize)]
 struct AiSettings {
-    provider: String,
+    api_url: String,
     model: String,
+    model_configured: bool,
     has_key: bool,
 }
 
@@ -288,16 +324,24 @@ fn write_secret(app: &tauri::AppHandle, key: &str, value: &str) -> Result<(), St
 #[tauri::command]
 fn get_ai_settings(app: tauri::AppHandle) -> Result<AiSettings, String> {
     let conn = database(&app)?;
-    let model = conn
+    let saved_model: Option<String> = conn
         .query_row(
             "SELECT value FROM settings WHERE key = 'deepseek_model'",
             [],
             |r| r.get(0),
         )
-        .unwrap_or_else(|_| "deepseek-chat".to_string());
+        .optional()
+        .map_err(|e| e.to_string())?;
     Ok(AiSettings {
-        provider: "deepseek".into(),
-        model,
+        api_url: conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'ai_api_url'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or_else(|_| "https://api.deepseek.com".into()),
+        model_configured: saved_model.is_some(),
+        model: saved_model.unwrap_or_else(|| "deepseek-chat".to_string()),
         has_key: !read_key(&app)?.is_empty(),
     })
 }
@@ -305,19 +349,17 @@ fn get_ai_settings(app: tauri::AppHandle) -> Result<AiSettings, String> {
 #[tauri::command]
 fn save_ai_settings(
     app: tauri::AppHandle,
-    provider: String,
+    api_url: String,
     model: String,
     api_key: String,
 ) -> Result<(), String> {
-    if provider != "deepseek" {
-        return Err("暂不支持该 AI 服务商".into());
-    }
+    let api_url = normalize_ai_url(&api_url)?;
     let model = model.trim();
     if model.is_empty()
         || model.len() > 100
         || !model
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:".contains(c))
     {
         return Err("模型名称无效".into());
     }
@@ -327,11 +369,84 @@ fn save_ai_settings(
     }
     if !key.is_empty() {
         write_secret(&app, "DEEPSEEK_API_KEY", key)?;
-    } else if read_key(&app)?.is_empty() {
-        return Err("请输入 DeepSeek API Key".into());
+    } else if read_key(&app)?.is_empty() || get_ai_settings(app.clone())?.api_url != api_url {
+        return Err("更换接口地址时请输入该服务的 API Key".into());
     }
     database(&app)?.execute("INSERT INTO settings(key, value) VALUES ('deepseek_model', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [model]).map_err(|e| e.to_string())?;
+    database(&app)?.execute("INSERT INTO settings(key, value) VALUES ('ai_api_url', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [&api_url]).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+fn normalize_ai_url(value: &str) -> Result<String, String> {
+    let url = Url::parse(value.trim()).map_err(|_| "请输入有效的 API 地址".to_string())?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("API 地址必须是 HTTP(S) 前缀，不能包含账号、参数或片段".into());
+    }
+    Ok(url.as_str().trim_end_matches('/').to_string())
+}
+
+#[tauri::command]
+async fn list_ai_models(
+    app: tauri::AppHandle,
+    api_url: String,
+    api_key: String,
+) -> Result<Vec<String>, String> {
+    let base = normalize_ai_url(&api_url)?;
+    let key = if api_key.trim().is_empty() {
+        if get_ai_settings(app.clone())?.api_url != base {
+            return Err("更换接口地址时请输入该服务的 API Key".into());
+        }
+        read_key(&app)?
+    } else {
+        api_key.trim().to_string()
+    };
+    if key.is_empty() || key.contains(['\r', '\n']) {
+        return Err("请输入有效的 API Key".into());
+    }
+    fetch_ai_models(&base, &key).await
+}
+
+async fn fetch_ai_models(base: &str, key: &str) -> Result<Vec<String>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "无法创建网络连接")?;
+    let response = client
+        .get(format!("{base}/models"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .map_err(|_| "无法连接模型接口，请检查地址和网络")?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "获取模型失败（HTTP {}），请检查地址、密钥及服务商是否支持模型列表",
+            response.status().as_u16()
+        ));
+    }
+    let data: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_| "模型接口返回了无效数据")?;
+    let list = data
+        .get("data")
+        .and_then(|v| v.as_array())
+        .ok_or("模型接口未返回兼容的模型列表")?;
+    let mut models: Vec<String> = list
+        .iter()
+        .filter_map(|item| item.get("id").and_then(|id| id.as_str()))
+        .filter(|id| !id.is_empty() && id.len() <= 100)
+        .map(str::to_string)
+        .collect();
+    models.sort();
+    models.dedup();
+    Ok(models)
 }
 
 #[tauri::command]
@@ -355,7 +470,14 @@ async fn analyze_url(app: tauri::AppHandle, url: String) -> Result<analysis::Ana
         });
     }
     let available_tags = list_desktop_tags_in_db(&database(&app)?)?;
-    let mut result = analysis::analyze(&url, &settings.model, &key, &available_tags).await?;
+    let mut result = analysis::analyze(
+        &url,
+        &settings.api_url,
+        &settings.model,
+        &key,
+        &available_tags,
+    )
+    .await?;
     // AI 请求期间标签可能被删除；返回前再按当前标签库校验。
     let current_tags = list_desktop_tags_in_db(&database(&app)?)?;
     result.tags = analysis::select_existing_tags(&result.tags, &current_tags);
@@ -1006,7 +1128,8 @@ async fn fetch_reader_content(
         && content_kind::detect(&existing.url) == content_kind::ContentKind::Article
     {
         let settings = get_ai_settings(app.clone())?;
-        let result = analysis::analyze(&existing.url, &settings.model, &key, &[]).await?;
+        let result =
+            analysis::analyze(&existing.url, &settings.api_url, &settings.model, &key, &[]).await?;
         analysis::Source {
             title: result.title,
             body: result.body,
@@ -1091,11 +1214,198 @@ fn delete_item(app: tauri::AppHandle, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn create_backup(
+    app: tauri::AppHandle,
+    local_storage: std::collections::HashMap<String, String>,
+) -> Result<String, String> {
+    let dir = data_dir(&app)?;
+    let backup_dir = dir.join("backups");
+    std::fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
+    let target = backup_dir.join(backup_filename()?);
+    write_backup(&app, &target, &local_storage, true)?;
+    let mut backups: Vec<_> = std::fs::read_dir(&backup_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry.file_name().to_string_lossy().starts_with("trove-")
+                && entry.path().extension().is_some_and(|ext| ext == "sqlite3")
+        })
+        .collect();
+    backups.sort_by_key(|entry| entry.file_name());
+    let excess = backups.len().saturating_sub(30);
+    for entry in backups.into_iter().take(excess) {
+        let _ = std::fs::remove_file(entry.path());
+    }
+    Ok(target.to_string_lossy().into_owned())
+}
+
+fn backup_filename() -> Result<String, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis();
+    Ok(format!("trove-{stamp}-{}.sqlite3", uuid::Uuid::new_v4()))
+}
+
+fn export_backup_path(folder: &std::path::Path, date: &str) -> std::path::PathBuf {
+    let base = format!("catchlinger-backup-{date}");
+    let mut path = folder.join(format!("{base}.sqlite3"));
+    let mut number = 2;
+    while path.exists() {
+        path = folder.join(format!("{base}-{number}.sqlite3"));
+        number += 1;
+    }
+    path
+}
+
+fn remove_agent_settings(snapshot: &Connection) -> Result<(), String> {
+    snapshot.execute_batch("PRAGMA secure_delete = ON; DELETE FROM settings WHERE key IN ('deepseek_model', 'ai_api_url', 'mcp_enabled');").map_err(|e| e.to_string())
+}
+
+fn write_backup(
+    app: &tauri::AppHandle,
+    target: &std::path::Path,
+    local_storage: &std::collections::HashMap<String, String>,
+    include_agent: bool,
+) -> Result<(), String> {
+    let dir = data_dir(app)?;
+    let temporary = target.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| -> Result<String, String> {
+        database(app)?
+            .execute("VACUUM INTO ?1", [temporary.to_string_lossy().as_ref()])
+            .map_err(|e| format!("备份数据库失败：{e}"))?;
+        let snapshot = Connection::open(&temporary).map_err(|e| e.to_string())?;
+        snapshot
+            .execute_batch(
+                "CREATE TABLE backup_metadata (key TEXT PRIMARY KEY, value BLOB NOT NULL);",
+            )
+            .map_err(|e| e.to_string())?;
+        snapshot
+            .execute(
+                "INSERT INTO backup_metadata VALUES ('format_version', '1')",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+        snapshot
+            .execute(
+                "INSERT INTO backup_metadata VALUES ('local_storage', ?1)",
+                [serde_json::to_string(&local_storage).map_err(|e| e.to_string())?],
+            )
+            .map_err(|e| e.to_string())?;
+        if !include_agent {
+            remove_agent_settings(&snapshot)?;
+        } else {
+            let _guard = SECRET_FILE.lock().map_err(|_| "无法读取密钥")?;
+            match std::fs::read(dir.join(".env.local")) {
+                Ok(secret) => {
+                    snapshot
+                        .execute(
+                            "INSERT INTO backup_metadata VALUES ('env_local', ?1)",
+                            [secret],
+                        )
+                        .map_err(|e| e.to_string())?;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("无法读取密钥：{e}")),
+            }
+        }
+        drop(snapshot);
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(target)
+            .map_err(|e| format!("无法保存备份：{e}"))?;
+        let copied = (|| -> std::io::Result<()> {
+            let mut source = std::fs::File::open(&temporary)?;
+            std::io::copy(&mut source, &mut output)?;
+            output.sync_all()
+        })();
+        drop(output);
+        if let Err(error) = copied {
+            let _ = std::fs::remove_file(target);
+            return Err(format!("无法保存备份：{error}"));
+        }
+        Ok(String::new())
+    })();
+    let _ = std::fs::remove_file(temporary);
+    result.map(|_| ())
+}
+
+#[tauri::command]
+async fn export_backup(
+    app: tauri::AppHandle,
+    local_storage: std::collections::HashMap<String, String>,
+    include_agent: bool,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(folder) = rfd::FileDialog::new()
+            .set_title("选择备份保存文件夹")
+            .pick_folder()
+        else {
+            return Ok(None);
+        };
+        let date = chrono::Local::now().format("%Y%m%d").to_string();
+        let target = export_backup_path(&folder, &date);
+        write_backup(&app, &target, &local_storage, include_agent)?;
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn export_markdown(app: tauri::AppHandle, id: i64) -> Result<String, String> {
+    let item = get_reader_item_in_db(&database(&app)?, id)?;
+    let dir = data_dir(&app)?.join("exports");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let safe_title: String = item
+        .title
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(100)
+        .collect();
+    let path = dir.join(format!(
+        "{}-{}.md",
+        safe_title.trim().trim_end_matches('.'),
+        id
+    ));
+    let mut body = item.body;
+    for image in item.images {
+        body = body.replace(
+            &image.source,
+            &format!("data:{};base64,{}", image.mime, image.data),
+        );
+    }
+    let source = if item.url.is_empty() {
+        String::new()
+    } else {
+        format!("\n来源：{}\n", item.url)
+    };
+    std::fs::write(&path, format!("# {}\n{}\n{}\n", item.title, source, body))
+        .map_err(|e| format!("导出失败：{e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 fn main() {
+    if stdio_mcp::is_stdio_executable() {
+        if let Err(error) = stdio_mcp::run() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     tauri::Builder::default()
         .manage(local_mcp::McpState::default())
         .setup(|app| {
             let handle = app.handle().clone();
+            watch_database_changes(handle.clone());
             tauri::async_runtime::spawn(async move {
                 local_mcp::restore_on_start(handle);
             });
@@ -1104,12 +1414,16 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             local_mcp::get_mcp_settings,
             local_mcp::set_mcp_enabled,
+            create_backup,
+            export_backup,
+            export_markdown,
             list_items,
             save_item,
             create_note_article,
             edit_item,
             delete_item,
             get_ai_settings,
+            list_ai_models,
             save_ai_settings,
             analyze_url,
             classify_url,
@@ -1136,6 +1450,94 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn detects_changes_from_another_database_connection() {
+        let path = std::env::temp_dir().join(format!(
+            "catchlinger-watch-{}.sqlite3",
+            uuid::Uuid::new_v4()
+        ));
+        let observer = super::Connection::open(&path).unwrap();
+        observer
+            .execute_batch("CREATE TABLE test (value TEXT)")
+            .unwrap();
+        let writer = super::Connection::open(&path).unwrap();
+        let before = super::database_version(&observer).unwrap();
+        writer
+            .execute("INSERT INTO test VALUES ('saved')", [])
+            .unwrap();
+        assert_ne!(super::database_version(&observer).unwrap(), before);
+        drop(writer);
+        drop(observer);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn validates_ai_api_prefixes() {
+        assert_eq!(
+            super::normalize_ai_url(" https://example.com/v1/ ").unwrap(),
+            "https://example.com/v1"
+        );
+        assert!(super::normalize_ai_url("https://user:pass@example.com/v1").is_err());
+        assert!(super::normalize_ai_url("https://example.com/v1?token=secret").is_err());
+    }
+
+    #[test]
+    fn fetches_openai_compatible_models_from_configured_prefix() {
+        tauri::async_runtime::block_on(async {
+            use axum::{routing::get, Router};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let app = Router::new().route("/v1/models", get(|headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers.get("authorization").unwrap(), "Bearer test-key");
+                axum::Json(serde_json::json!({"data":[{"id":"provider/model"},{"id":"model-a"},{"id":"model-a"}]}))
+            }));
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+            let result = super::fetch_ai_models(&format!("http://{address}/v1"), "test-key")
+                .await
+                .unwrap();
+            assert_eq!(result, vec!["model-a", "provider/model"]);
+            server.abort();
+        });
+    }
+
+    #[test]
+    fn export_backup_uses_date_and_avoids_existing_files() {
+        let dir =
+            std::env::temp_dir().join(format!("catchlinger-name-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let first = super::export_backup_path(&dir, "20261130");
+        assert_eq!(
+            first.file_name().unwrap(),
+            "catchlinger-backup-20261130.sqlite3"
+        );
+        std::fs::write(&first, b"existing").unwrap();
+        let second = super::export_backup_path(&dir, "20261130");
+        assert_eq!(
+            second.file_name().unwrap(),
+            "catchlinger-backup-20261130-2.sqlite3"
+        );
+        assert_eq!(std::fs::read(&first).unwrap(), b"existing");
+        std::fs::remove_file(first).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn backup_without_agent_removes_agent_settings_only() {
+        let conn = super::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO settings VALUES ('deepseek_model', 'model'), ('mcp_enabled', '1'), ('other', 'kept');").unwrap();
+        super::remove_agent_settings(&conn).unwrap();
+        let entries: Vec<String> = conn
+            .prepare("SELECT key FROM settings ORDER BY key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(entries, vec!["other"]);
+    }
+
     #[cfg(target_os = "windows")]
     #[test]
     fn migrates_local_data_without_overwriting_existing_data() {

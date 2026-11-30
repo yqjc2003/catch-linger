@@ -4,12 +4,68 @@ import { measureReadingText, estimateReadingProgress } from './reading-estimate.
 import { countTagItems, matchesLibraryView, toggleTag } from './library-filter.mjs';
 
 const { invoke } = window.__TAURI__.core;
+function snapshotLocalStorage() {
+  const snapshot = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    snapshot[key] = localStorage.getItem(key);
+  }
+  return snapshot;
+}
+async function backupData() {
+  try {
+    await invoke('create_backup', { localStorage: snapshotLocalStorage() });
+  } catch (error) { libraryMessage.textContent = `数据备份失败：${error}`; }
+}
 const form = document.querySelector('#add-form');
 const settingsForm = document.querySelector('#ai-form');
 const items = document.querySelector('#items');
 const message = document.querySelector('#message');
 const libraryMessage = document.querySelector('#library-message');
-const settingsMessage = document.querySelector('#settings-message');
+document.querySelector('#backup-now').addEventListener('click', () => {
+  document.querySelector('#settings-menu').open = false;
+  document.querySelector('#backup-form').reset();
+  document.querySelector('#backup-message').textContent = '';
+  document.querySelector('#backup-message').hidden = true;
+  document.querySelector('#backup-result').hidden = true;
+  document.querySelector('#backup-dialog').showModal();
+});
+document.querySelector('#close-backup').addEventListener('click', () => document.querySelector('#backup-dialog').close());
+document.querySelector('#backup-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = document.querySelector('#submit-backup');
+  const status = document.querySelector('#backup-message');
+  const result = document.querySelector('#backup-result');
+  status.textContent = '';
+  status.hidden = true;
+  result.hidden = true;
+  button.disabled = true;
+  try {
+    const path = await invoke('export_backup', { localStorage: snapshotLocalStorage(), includeAgent: document.querySelector('#backup-agent').checked });
+    if (path) {
+      document.querySelector('#backup-path').textContent = path;
+      result.hidden = false;
+    }
+  } catch (error) { status.textContent = `备份失败：${error}`; status.hidden = false; }
+  finally { button.disabled = false; }
+});
+backupData();
+setInterval(() => backupData(), 5 * 60 * 1000);
+document.querySelector('#export-md').addEventListener('click', async () => {
+  if (!currentItem) return;
+  try { readerStatus.textContent = `已导出：${await invoke('export_markdown', { id: currentItem.id })}`; }
+  catch (error) { readerStatus.textContent = `导出失败：${error}`; }
+});
+document.querySelector('#export-pdf').addEventListener('click', () => {
+  if (currentItem && currentReaderData) window.print();
+});
+function showSettingsFeedback(prefix, message = '', success = false) {
+  const ok = document.querySelector(`#${prefix}-success`);
+  const error = document.querySelector(`#${prefix}-message`);
+  ok.hidden = !success;
+  error.hidden = success || !message;
+  error.textContent = success ? '' : message;
+}
 const analyzeButton = document.querySelector('#analyze');
 const saveButton = form.querySelector('[type="submit"]');
 const aiDialog = document.querySelector('#ai-dialog');
@@ -114,6 +170,7 @@ editTagsForm.addEventListener('submit', async (event) => {
 });
 document.querySelector('#open-ai').addEventListener('click', () => {
   document.querySelector('#settings-menu').open = false;
+  showSettingsFeedback('settings');
   aiDialog.showModal();
 });
 document.querySelector('#close-ai').addEventListener('click', () => aiDialog.close());
@@ -121,30 +178,28 @@ async function showMcpSettings() {
   const settings = await invoke('get_mcp_settings');
   document.querySelector('#mcp-enabled').checked = settings.enabled;
   document.querySelector('#mcp-url').value = settings.url;
-  document.querySelector('#mcp-token').value = settings.token;
-  document.querySelector('#mcp-message').textContent = settings.error || '';
+  document.querySelector('#mcp-stdio-config').value = JSON.stringify({ mcpServers: { catchlinger: { command: settings.stdio_command, env: { CATCHLINGER_DATA_DIR: settings.data_dir } } } }, null, 2);
+  document.querySelector('#mcp-data-dir').value = settings.data_dir;
+  showSettingsFeedback('mcp', settings.error || '');
 }
 document.querySelector('#open-mcp').addEventListener('click', async () => {
   document.querySelector('#settings-menu').open = false;
   mcpDialog.showModal();
-  try { await showMcpSettings(); } catch (error) { document.querySelector('#mcp-message').textContent = String(error); }
+  try { await showMcpSettings(); } catch (error) { showSettingsFeedback('mcp', String(error)); }
 });
 document.querySelector('#close-mcp').addEventListener('click', () => mcpDialog.close());
-document.querySelector('#show-mcp-token').addEventListener('click', (event) => {
-  const field = document.querySelector('#mcp-token'); field.type = field.type === 'password' ? 'text' : 'password';
-  event.currentTarget.textContent = field.type === 'password' ? '显示密钥' : '隐藏密钥';
-});
 document.querySelector('#mcp-form').addEventListener('submit', async (event) => {
   event.preventDefault(); const submit = event.currentTarget.querySelector('[type="submit"]'); submit.disabled = true;
   try {
     const requested = document.querySelector('#mcp-enabled').checked;
     const result = await invoke('set_mcp_enabled', { enabled: requested });
     await showMcpSettings();
-    document.querySelector('#mcp-message').textContent = result.error || (result.enabled === requested ? '设置已保存。' : '服务未能启动，请检查端口后重试。');
+    if (result.error || result.enabled !== requested) showSettingsFeedback('mcp', result.error || '服务未能启动，请检查端口后重试。');
+    else showSettingsFeedback('mcp', '', true);
   }
   catch (error) {
     try { await showMcpSettings(); } catch { /* 保留原始错误 */ }
-    document.querySelector('#mcp-message').textContent = String(error);
+    showSettingsFeedback('mcp', String(error));
   }
   finally { submit.disabled = false; }
 });
@@ -154,21 +209,71 @@ document.querySelector('#open-reader-settings').addEventListener('click', () => 
 });
 document.querySelector('#close-reader-settings').addEventListener('click', () => readerSettingsDialog.close());
 
+const modelSelect = document.querySelector('#ai-model-select');
+const manualModel = document.querySelector('#manual-model');
+let savedAiUrl = '';
+let hasSavedAiKey = false;
+function updateApiKeyPlaceholder() {
+  const current = settingsForm.elements.apiUrl.value.trim().replace(/\/+$/, '');
+  settingsForm.elements.apiKey.placeholder = hasSavedAiKey && current === savedAiUrl.replace(/\/+$/, '') ? '••••••••（已保存）' : '输入 API Key';
+}
+function showModelOptions(models, selected = '') {
+  const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = '请选择模型';
+  const values = [...new Set([...models, ...(selected && selected !== '__manual__' ? [selected] : [])])];
+  const options = values.map((model) => { const option = document.createElement('option'); option.value = model; option.textContent = model; return option; });
+  const custom = document.createElement('option'); custom.value = '__manual__'; custom.textContent = '手动输入模型';
+  modelSelect.replaceChildren(placeholder, ...options, custom);
+  modelSelect.value = selected;
+}
+function updateManualModel() {
+  const manual = modelSelect.value === '__manual__';
+  document.querySelector('#manual-model-label').hidden = !manual;
+  manualModel.required = manual;
+}
+modelSelect.addEventListener('change', updateManualModel);
+settingsForm.addEventListener('input', () => showSettingsFeedback('settings'));
+settingsForm.addEventListener('change', () => showSettingsFeedback('settings'));
 async function refreshSettings() {
   const settings = await invoke('get_ai_settings');
-  settingsForm.elements.model.value = settings.model;
-  document.querySelector('#key-status').textContent = settings.has_key
-    ? '已保存 API Key；留空可保留现有密钥。' : '密钥保存在本机的 .env.local 文件中。';
+  savedAiUrl = settings.api_url;
+  hasSavedAiKey = settings.has_key;
+  settingsForm.elements.apiUrl.value = settings.api_url;
+  showModelOptions([], settings.model_configured ? settings.model : '');
+  updateManualModel();
+  updateApiKeyPlaceholder();
 }
 settingsForm.addEventListener('submit', async (event) => {
-  event.preventDefault(); settingsMessage.textContent = '';
+  event.preventDefault(); showSettingsFeedback('settings');
   const data = new FormData(settingsForm);
   try {
-    await invoke('save_ai_settings', { provider: data.get('provider'), model: data.get('model'), apiKey: data.get('apiKey') });
+    const model = modelSelect.value === '__manual__' ? manualModel.value : modelSelect.value;
+    await invoke('save_ai_settings', { apiUrl: data.get('apiUrl'), model, apiKey: data.get('apiKey') });
     settingsForm.elements.apiKey.value = '';
     await refreshSettings();
-    settingsMessage.textContent = '设置已保存。';
-  } catch (error) { settingsMessage.textContent = String(error); }
+    showSettingsFeedback('settings', '', true);
+  } catch (error) { showSettingsFeedback('settings', String(error)); }
+});
+settingsForm.elements.apiUrl.addEventListener('input', () => {
+  updateApiKeyPlaceholder();
+  showModelOptions([]);
+  updateManualModel();
+  document.querySelector('#models-message').textContent = '';
+});
+document.querySelector('#fetch-models').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  const status = document.querySelector('#models-message');
+  const url = settingsForm.elements.apiUrl.value.trim();
+  const key = settingsForm.elements.apiKey.value;
+  button.disabled = true;
+  status.textContent = '正在获取模型…';
+  try {
+    const models = await invoke('list_ai_models', { apiUrl: url, apiKey: key });
+    if (url !== settingsForm.elements.apiUrl.value.trim() || key !== settingsForm.elements.apiKey.value) { status.textContent = '地址或密钥已更改，请重新获取。'; return; }
+    showModelOptions(models, modelSelect.value);
+    updateManualModel();
+    status.textContent = models.length ? `已获取 ${models.length} 个模型，请选择或输入模型名称。` : '服务未返回模型，可手动输入模型名称。';
+  } catch (error) { status.textContent = `${error}；也可手动输入模型名称。`; }
+  finally { button.disabled = false; }
 });
 let lastAnalyzedUrl = '';
 let pendingBody = '';
@@ -188,10 +293,10 @@ function setAddMode() {
 }
 form.elements.mode.addEventListener('change', setAddMode);
 const contentHints = {
-  article: '识别为文章：解析时会提取正文并发送给 DeepSeek，用于生成摘要和标签。',
-  repo: '识别为代码仓库：GitHub 项目会读取公开 README 并交给 DeepSeek 分析。',
-  profile: '识别为 GitHub 用户：读取公开简介和 Profile README 并交给 DeepSeek 分析。',
-  video: '识别为视频：读取公开介绍并交给 DeepSeek 分析。',
+  article: '识别为文章：解析时会提取正文并发送给已配置的 AI 服务，用于生成摘要和标签。',
+  repo: '识别为代码仓库：GitHub 项目会读取公开 README 并交给已配置的 AI 服务分析。',
+  profile: '识别为 GitHub 用户：读取公开简介和 Profile README 并交给已配置的 AI 服务分析。',
+  video: '识别为视频：读取公开介绍并交给已配置的 AI 服务分析。',
 };
 async function showContentKind(url) {
   const version = ++classificationVersion;
@@ -333,7 +438,12 @@ function renderItems() {
   const result = allItems.filter((item) => matchesLibraryView(item, currentView, selectedTags));
   items.replaceChildren();
   document.querySelector('#count').textContent = `${result.length} 条`;
-  if (!result.length) items.textContent = currentView === 'notes' ? '还没有阅读笔记。' : '这里还没有收藏。';
+  if (!result.length) {
+    const empty = document.createElement('p');
+    empty.className = 'library-empty';
+    empty.textContent = currentView === 'notes' ? '还没有阅读笔记。' : '这里还没有收藏。';
+    items.append(empty);
+  }
   if (currentView === 'notes') {
     for (const item of result) {
       const group = document.createElement('section'); group.className = 'annotation-group';
@@ -436,9 +546,10 @@ form.addEventListener('submit', async (event) => {
   try { await invoke('save_item', { item }); form.reset(); setAddMode(); lastAnalyzedUrl = ''; pendingBody = ''; pendingSourceNote = ''; pendingImages = []; pendingSourceIncomplete = false; classificationVersion++; await showContentKind(''); await refresh(); addDialog.close(); }
   catch (error) { message.textContent = String(error); }
 });
-refreshSettings().catch((error) => { settingsMessage.textContent = String(error); });
+refreshSettings().catch((error) => { showSettingsFeedback('settings', String(error)); });
 refresh().catch((error) => { libraryMessage.textContent = String(error); });
 window.__TAURI__.event.listen('collection-changed', () => { refresh().catch((error) => { libraryMessage.textContent = String(error); }); });
+window.addEventListener('focus', () => { refresh().catch((error) => { libraryMessage.textContent = String(error); }); });
 
 const reader = document.querySelector('#reader');
 const readerContent = document.querySelector('#reader-content');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateReadingProgress, measureReadingText } from '../../desktop/reading-estimate.mjs';
+import { estimateReadingProgress, measureReadingText } from '../../src/reading-estimate.mjs';
 
 describe('阅读时间估算', () => {
   it('统计中英文混合正文并区分阅读速度', () => {

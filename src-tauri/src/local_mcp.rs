@@ -1,6 +1,5 @@
-use crate::{database, read_secret, save_item_in_db_with_options, write_secret, SaveItem};
+use crate::{database, save_item_in_db_with_options, SaveItem};
 use axum::{
-    extract::State,
     http::{Request, StatusCode},
     middleware::{self, Next},
     response::Response,
@@ -29,11 +28,12 @@ pub struct McpState {
 pub struct McpSettings {
     enabled: bool,
     url: &'static str,
-    token: String,
+    stdio_command: String,
+    data_dir: String,
     error: Option<String>,
 }
 
-fn auth_header_valid(headers: &axum::http::HeaderMap, token: &str) -> bool {
+fn local_request_valid(headers: &axum::http::HeaderMap) -> bool {
     if headers
         .get(axum::http::header::ORIGIN)
         .is_some_and(|value| !value.to_str().ok().is_some_and(extension_origin))
@@ -43,14 +43,7 @@ fn auth_header_valid(headers: &axum::http::HeaderMap, token: &str) -> bool {
     let host = headers
         .get(axum::http::header::HOST)
         .and_then(|value| value.to_str().ok());
-    if !matches!(host, Some("127.0.0.1:46917" | "localhost:46917")) {
-        return false;
-    }
-    headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .is_some_and(|value| value == token)
+    matches!(host, Some("127.0.0.1:46917" | "localhost:46917"))
 }
 
 fn extension_origin(origin: &str) -> bool {
@@ -59,11 +52,7 @@ fn extension_origin(origin: &str) -> bool {
         .is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| (b'a'..=b'p').contains(&byte)))
 }
 
-async fn authorize(
-    State(token): State<Arc<String>>,
-    request: Request<axum::body::Body>,
-    next: Next,
-) -> Result<Response, StatusCode> {
+async fn authorize(request: Request<axum::body::Body>, next: Next) -> Result<Response, StatusCode> {
     let origin = request
         .headers()
         .get(axum::http::header::ORIGIN)
@@ -90,13 +79,13 @@ async fn authorize(
         );
         response.headers_mut().insert(
             "access-control-allow-headers",
-            "Authorization, Content-Type, Accept, MCP-Protocol-Version, MCP-Session-Id"
+            "Content-Type, Accept, MCP-Protocol-Version, MCP-Session-Id"
                 .parse()
                 .unwrap(),
         );
         return Ok(response);
     }
-    if !auth_header_valid(request.headers(), &token) {
+    if !local_request_valid(request.headers()) {
         return Err(StatusCode::FORBIDDEN);
     }
     let mut response = next.run(request).await;
@@ -122,14 +111,14 @@ struct SearchQuery {
 }
 
 #[derive(Clone)]
-struct LocalServer {
+pub(crate) struct LocalServer {
     app: tauri::AppHandle,
     tool_router: ToolRouter<Self>,
 }
 
 #[tool_router]
 impl LocalServer {
-    fn new(app: tauri::AppHandle) -> Self {
+    pub(crate) fn new(app: tauri::AppHandle) -> Self {
         Self {
             app,
             tool_router: Self::tool_router(),
@@ -265,16 +254,6 @@ fn start(app: &tauri::AppHandle) -> Result<(), String> {
     listener
         .set_nonblocking(true)
         .map_err(|error| error.to_string())?;
-    let mut token = read_secret(app, "CATCHLINGER_MCP_TOKEN")?;
-    if token.is_empty() {
-        token = format!(
-            "{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        );
-        write_secret(app, "CATCHLINGER_MCP_TOKEN", &token)?;
-    }
-    let token = Arc::new(token);
     let app_handle = app.clone();
     let handler = app.clone();
     let service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
@@ -289,7 +268,7 @@ fn start(app: &tauri::AppHandle) -> Result<(), String> {
     );
     let router = Router::new()
         .route_service("/mcp", service)
-        .layer(middleware::from_fn_with_state(token, authorize));
+        .layer(middleware::from_fn(authorize));
     *server = Some(tauri::async_runtime::spawn(async move {
         let result = match tokio::net::TcpListener::from_std(listener) {
             Ok(listener) => axum::serve(listener, router)
@@ -322,7 +301,8 @@ pub fn get_mcp_settings(app: tauri::AppHandle) -> Result<McpSettings, String> {
     Ok(McpSettings {
         enabled,
         url: MCP_URL,
-        token: read_secret(&app, "CATCHLINGER_MCP_TOKEN")?,
+        stdio_command: crate::stdio_mcp::install_bridge(&app)?,
+        data_dir: crate::data_dir(&app)?.to_string_lossy().into_owned(),
         error,
     })
 }
@@ -429,13 +409,9 @@ mod tests {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let service = rmcp::transport::streamable_http_server::StreamableHttpService::new(|| Ok(TestServer::new()), Arc::new(rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default()), rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default().with_legacy_session_mode(false).with_json_response(true));
-            let router =
-                Router::new()
-                    .route_service("/mcp", service)
-                    .layer(middleware::from_fn_with_state(
-                        Arc::new("test-secret".to_string()),
-                        authorize,
-                    ));
+            let router = Router::new()
+                .route_service("/mcp", service)
+                .layer(middleware::from_fn(authorize));
             let server = tokio::spawn(async move {
                 axum::serve(listener, router).await.unwrap();
             });
@@ -446,19 +422,10 @@ mod tests {
                 client
                     .post(&url)
                     .header("Host", ADDRESS)
-                    .header("Authorization", "Bearer test-secret")
                     .header("Accept", "application/json, text/event-stream")
                     .header("MCP-Protocol-Version", "2025-11-25")
                     .json(&body)
             };
-            let denied = client
-                .post(&url)
-                .header("Host", ADDRESS)
-                .json(&init)
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(denied.status(), StatusCode::FORBIDDEN);
             let denied = send(init.clone())
                 .header("Origin", "https://example.com")
                 .send()
@@ -499,17 +466,15 @@ mod tests {
         });
     }
     #[test]
-    fn rejects_origins_wrong_hosts_and_missing_credentials() {
+    fn rejects_origins_and_wrong_hosts() {
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("host", "127.0.0.1:46917".parse().unwrap());
-        assert!(!auth_header_valid(&headers, "secret"));
-        headers.insert("authorization", "Bearer secret".parse().unwrap());
-        assert!(auth_header_valid(&headers, "secret"));
+        assert!(local_request_valid(&headers));
         headers.insert("origin", "https://example.com".parse().unwrap());
-        assert!(!auth_header_valid(&headers, "secret"));
+        assert!(!local_request_valid(&headers));
         headers.remove("origin");
         headers.insert("host", "attacker.example:46917".parse().unwrap());
-        assert!(!auth_header_valid(&headers, "secret"));
+        assert!(!local_request_valid(&headers));
         headers.insert("host", "127.0.0.1:46917".parse().unwrap());
         headers.insert(
             "origin",
@@ -517,6 +482,6 @@ mod tests {
                 .parse()
                 .unwrap(),
         );
-        assert!(auth_header_valid(&headers, "secret"));
+        assert!(local_request_valid(&headers));
     }
 }

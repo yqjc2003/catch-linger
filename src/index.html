@@ -15,7 +15,7 @@
     <div class="sidebar-foot">
       <details id="settings-menu" class="settings-menu">
         <summary aria-label="打开应用设置" title="设置"><span aria-hidden="true">⚙</span> 设置</summary>
-        <div class="menu-panel"><button id="open-reader-settings" type="button">阅读设置</button><button id="open-ai" type="button">AI 设置</button><button id="open-mcp" type="button">本地 MCP</button><button type="button" disabled>云同步（尚未开放）</button></div>
+        <div class="menu-panel"><button id="open-reader-settings" type="button">阅读设置</button><button id="open-mcp" type="button">MCP 设置</button><button id="open-ai" type="button">AI 设置</button><button id="backup-now" type="button">备份</button><button type="button" disabled>云同步（尚未开放）</button></div>
       </details>
     </div>
   </nav>
@@ -31,11 +31,12 @@
     <div id="items"></div>
   </main>
   <main id="reader" aria-label="阅读区">
-    <div id="reader-placeholder" class="reader-placeholder"><span class="placeholder-symbol">▤</span><h2>选择一篇文章</h2><p>在这里安静地阅读</p></div>
+    <div id="reader-placeholder" class="reader-placeholder"><svg class="placeholder-symbol" viewBox="0 0 40 40" aria-hidden="true"><path d="M10 4.5h13l7 7v24H10z M23 4.5v7h7 M15 18h10 M15 23h10 M15 28h7"/></svg><h2>选择一篇文章</h2><p>在这里安静地阅读</p></div>
     <div id="reader-content" hidden>
       <div class="reader-actions">
         <button id="back" class="reader-icon-button" type="button" aria-label="关闭阅读" title="关闭阅读"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
         <div class="reader-action-group">
+          <button id="export-md" class="text-button" type="button">导出 Markdown</button><button id="export-pdf" class="text-button" type="button">导出 PDF</button>
           <button id="edit-reader-body" class="reader-icon-button" type="button" aria-label="编辑原文" title="编辑原文" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4"/></svg></button>
           <button id="refresh-reader-content" class="reader-icon-button" type="button" aria-label="重新获取正文" title="重新获取正文；已配置 AI 时会尝试整理格式"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 9a7.5 7.5 0 0 1 13-2l2 5M19 15a7.5 7.5 0 0 1-13 2l-2-5"/></svg></button>
           <button id="toggle-fullscreen" class="reader-icon-button" type="button" aria-pressed="false" aria-label="展开阅读区" title="展开阅读区">
@@ -91,6 +92,10 @@
     <div><button type="submit">保存修改</button></div>
   </form><p id="edit-tags-message" role="status"></p>
 </dialog>
+<dialog id="backup-dialog" aria-labelledby="backup-heading">
+  <div class="dialog-head"><h2 id="backup-heading">导出备份</h2><button id="close-backup" class="text-button" type="button" aria-label="关闭">✕</button></div>
+  <form id="backup-form" class="stack"><p class="hint">选择文件夹后，将在其中创建单个备份文件。</p><label class="mcp-switch"><input id="backup-agent" type="checkbox">包含 Agent 配置</label><p class="hint">包括 AI 模型、API 密钥和本地 MCP 设置。包含密钥的备份请妥善保管。</p><div><button id="submit-backup" type="submit">选择文件夹并导出</button></div><div id="backup-result" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>备份导出成功</strong><span class="backup-result-label">保存位置</span><span id="backup-path" class="backup-result-path"></span></div></div><p id="backup-message" class="backup-error" role="alert" hidden></p></form>
+</dialog>
 <dialog id="reader-settings-dialog" aria-labelledby="reader-settings-heading">
   <div class="dialog-head"><h2 id="reader-settings-heading">阅读设置</h2><button id="close-reader-settings" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <div class="reading-settings">
@@ -103,13 +108,35 @@
 <dialog id="ai-dialog" aria-labelledby="ai-heading">
   <div class="dialog-head"><h2 id="ai-heading">AI 设置</h2><button id="close-ai" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <form id="ai-form" class="stack">
-    <div class="fields"><label>服务商<select name="provider"><option value="deepseek">DeepSeek</option></select></label><label>模型<input name="model" value="deepseek-chat" required></label></div>
-    <label>API Key<input name="apiKey" type="password" autocomplete="off" placeholder="输入 DeepSeek API Key"></label>
-    <p class="hint" id="key-status">密钥保存在本机，不会显示已有密钥。</p><div><button type="submit">保存设置</button></div>
-  </form><p id="settings-message" role="status"></p>
+    <label>API 地址前缀<input name="apiUrl" type="url" placeholder="https://api.openai.com/v1" required></label>
+    <p class="hint">使用 OpenAI 兼容接口，例如 https://api.openai.com/v1 或 https://api.deepseek.com。</p>
+    <label>API Key<input name="apiKey" type="password" autocomplete="off" placeholder="输入 API Key"></label>
+    <div><button id="fetch-models" type="button">获取可用模型</button></div><p id="models-message" class="hint" role="status"></p>
+    <label>模型<select id="ai-model-select" required><option value="">请选择模型</option><option value="__manual__">手动输入模型</option></select></label>
+    <label id="manual-model-label" hidden>模型名称<input id="manual-model" placeholder="输入模型名称" autocomplete="off"></label>
+    <div><button type="submit">保存设置</button></div>
+    <div id="settings-success" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>设置已保存</strong></div></div><p id="settings-message" class="backup-error" role="alert" hidden></p>
+  </form>
 </dialog>
 <dialog id="mcp-dialog" aria-labelledby="mcp-heading">
   <div class="dialog-head"><h2 id="mcp-heading">本地 MCP 服务</h2><button id="close-mcp" class="text-button" type="button" aria-label="关闭">✕</button></div>
-  <form id="mcp-form" class="stack"><label class="mcp-switch"><input id="mcp-enabled" type="checkbox">启动时启用本地 MCP 服务</label><p class="hint">服务只监听本机，外部 Agent 需使用连接地址和密钥。关闭客户端或关闭服务后无法连接。</p><label>连接地址<input id="mcp-url" readonly></label><label>访问密钥<input id="mcp-token" type="password" readonly placeholder="启用服务后生成"></label><button id="show-mcp-token" class="text-button" type="button">显示密钥</button><div><button type="submit">保存设置</button></div></form><p id="mcp-message" role="status"></p>
+  <form id="mcp-form" class="stack">
+    <label class="mcp-switch"><input id="mcp-enabled" type="checkbox">启动时启用本地 MCP 服务</label>
+    <p class="hint">此开关仅控制 HTTP 服务。stdio 由 MCP 客户端启动，不需要启动拾藏或启用 HTTP 服务。</p>
+    <label>当前数据目录<input id="mcp-data-dir" readonly></label>
+    <div><button type="submit">保存设置</button></div>
+    <div id="mcp-success" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>设置已保存</strong></div></div><p id="mcp-message" class="backup-error" role="alert" hidden></p>
+    <section class="mcp-transport" aria-labelledby="mcp-http-heading">
+      <h3 id="mcp-http-heading">HTTP 连接</h3>
+      <p class="hint">适合支持 Streamable HTTP 的 MCP 客户端。启用并保存服务后，将下方地址填入客户端的 MCP 地址字段；使用时需保持拾藏运行。服务仅限本机访问，无需密钥。</p>
+      <label>连接地址<input id="mcp-url" readonly></label>
+    </section>
+    <section class="mcp-transport" aria-labelledby="mcp-stdio-heading">
+      <h3 id="mcp-stdio-heading">stdio 连接</h3>
+      <p class="hint">适合通过 command 启动 MCP 程序的客户端。将下方配置复制到客户端配置文件，客户端会按需启动 cl-mcp.exe，直接访问拾藏的本地数据。</p>
+      <label>客户端配置<textarea id="mcp-stdio-config" rows="6" readonly spellcheck="false"></textarea></label>
+      <p class="hint">使用 stdio 时无需运行拾藏主程序，也无需启用 HTTP 服务。配置中的数据目录与当前应用一致；应用更新或数据目录变更后请重新复制配置。</p>
+    </section>
+  </form>
 </dialog>
 </body></html>
