@@ -119,7 +119,8 @@ fn extract_page(html: &str) -> Result<(String, String), String> {
 
 fn article_root(document: &Html) -> Option<scraper::ElementRef<'_>> {
     for selector in [
-        "#js_content, [itemprop='articleBody'], .article-content, .post-content, .entry-content",
+        "#js_content",
+        "[itemprop='articleBody'], .article-content, .post-content, .entry-content",
         "article:only-of-type",
         "main, [role=main]",
     ] {
@@ -141,11 +142,25 @@ fn has_article_schema(value: &serde_json::Value) -> bool {
             let is_article_type = |value: &serde_json::Value| {
                 value.as_str().is_some_and(|kind| {
                     let kind = kind.rsplit(['/', '#', ':']).next().unwrap_or(kind);
-                    matches!(kind, "Article" | "BlogPosting" | "NewsArticle" | "TechArticle" | "ScholarlyArticle" | "ReportageNewsArticle" | "AnalysisNewsArticle" | "OpinionNewsArticle" | "ReviewNewsArticle")
+                    matches!(
+                        kind,
+                        "Article"
+                            | "BlogPosting"
+                            | "NewsArticle"
+                            | "TechArticle"
+                            | "ScholarlyArticle"
+                            | "ReportageNewsArticle"
+                            | "AnalysisNewsArticle"
+                            | "OpinionNewsArticle"
+                            | "ReviewNewsArticle"
+                    )
                 })
             };
             fields.get("@type").is_some_and(|kind| {
-                is_article_type(kind) || kind.as_array().is_some_and(|types| types.iter().any(is_article_type))
+                is_article_type(kind)
+                    || kind
+                        .as_array()
+                        .is_some_and(|types| types.iter().any(is_article_type))
             }) || ["@graph", "mainEntity"]
                 .iter()
                 .any(|key| fields.get(*key).is_some_and(has_article_schema))
@@ -171,22 +186,47 @@ fn page_kind(document: &Html, url: &str) -> ContentKind {
     if document.select(&select("article")).take(2).count() > 1 {
         return ContentKind::Website;
     }
-    let Some(root) = article_root(document).or_else(|| document.select(&select("body")).next()) else {
+    let Some(root) = article_root(document).or_else(|| document.select(&select("body")).next())
+    else {
         return ContentKind::Website;
     };
     let article_container = root.value().name() == "article"
         || root.value().attr("itemprop") == Some("articleBody")
-        || root.value().classes().any(|class| matches!(class, "article-content" | "post-content" | "entry-content"));
-    let paragraphs: Vec<_> = root.select(&select("p")).map(|p| {
-        p.text().flat_map(str::chars).filter(|c| !c.is_whitespace()).count().saturating_sub(
-            p.select(&select("a")).flat_map(|a| a.text()).flat_map(str::chars).filter(|c| !c.is_whitespace()).count()
-        )
-    }).filter(|length| *length >= 35).collect();
-    let prose: usize = paragraphs.iter().sum();
+        || root
+            .value()
+            .classes()
+            .any(|class| matches!(class, "article-content" | "post-content" | "entry-content"));
+    let paragraph_selector = select("p");
+    let paragraph_lengths = root.select(&paragraph_selector).map(|p| {
+        p.text()
+            .flat_map(str::chars)
+            .filter(|c| !c.is_whitespace())
+            .count()
+            .saturating_sub(
+                p.select(&select("a"))
+                    .flat_map(|a| a.text())
+                    .flat_map(str::chars)
+                    .filter(|c| !c.is_whitespace())
+                    .count(),
+            )
+    });
+    let (prose, paragraphs) = paragraph_lengths
+        .filter(|length| *length >= 35)
+        .fold((0, 0), |(total, count), length| (total + length, count + 1));
     let heading = document.select(&select("h1")).count() == 1;
     let home = Url::parse(url).is_ok_and(|url| matches!(url.path(), "" | "/"));
-    if (article_container && (prose >= 80 || (heading && prose >= 35)))
-        || (!home && heading && paragraphs.len() >= 2 && prose >= 320 && root.select(&select("a[href]")).count() <= paragraphs.len() * 3)
+    let headed_article = heading
+        && !home
+        && root.select(&select("h1")).next().is_some()
+        && root
+            .select(&select("p, pre"))
+            .any(|node| node.text().any(|text| !text.trim().is_empty()));
+    if (article_container && (prose >= 80 || headed_article || (heading && prose >= 35)))
+        || (!home
+            && heading
+            && paragraphs >= 2
+            && prose >= 320
+            && root.select(&select("a[href]")).count() <= paragraphs * 3)
     {
         ContentKind::Article
     } else {
@@ -458,7 +498,10 @@ async fn fetch_github_source(target: GithubTarget) -> Result<Source, String> {
                 serde_json::from_str(&response).map_err(|_| "GitHub 仓库资料格式无效")?;
             Ok(Source {
                 title: format!("{owner}/{repo}"),
-                body: project["description"].as_str().unwrap_or_default().to_string(),
+                body: project["description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
                 content_type: ContentKind::Repo,
                 warning: None,
                 images: vec![],
@@ -522,7 +565,10 @@ async fn fetch_gitlab_source(project: &str) -> Result<Source, String> {
         serde_json::from_str(&response).map_err(|_| "GitLab 项目资料格式无效")?;
     Ok(Source {
         title: project.to_string(),
-        body: project_info["description"].as_str().unwrap_or_default().to_string(),
+        body: project_info["description"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
         content_type: ContentKind::Repo,
         warning: None,
         images: vec![],
@@ -560,7 +606,12 @@ async fn fetch_source_with_fallback(
         }
         Err(error) => return Err(error),
     };
-    let html = format!("<title>{}</title>{}{}", page.title.replace('&', "&amp;").replace('<', "&lt;"), page.metadata, page.html);
+    let html = format!(
+        "<title>{}</title>{}{}",
+        page.title.replace('&', "&amp;").replace('<', "&lt;"),
+        page.metadata,
+        page.html
+    );
     let mut source = web_source(&html, &page.url, Some(&page.text))?;
     archive_article_images(&mut source, &page.url).await;
     Ok(source)
@@ -572,7 +623,9 @@ async fn archive_article_images(source: &mut Source, url: &str) {
         source.images = images;
         source.incomplete = skipped > 0;
         if skipped > 0 {
-            source.warning = Some(format!("有 {skipped} 张图片无法保存，正文中将显示替代文字。"));
+            source.warning = Some(format!(
+                "有 {skipped} 张图片无法保存，正文中将显示替代文字。"
+            ));
         }
     }
 }
@@ -582,12 +635,31 @@ fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Sour
     let content_type = page_kind(&document, url);
     if content_type == ContentKind::Article {
         let (title, body) = extract_page(html)?;
-        return Ok(Source { title, body, content_type, warning: None, images: vec![], incomplete: false });
+        return Ok(Source {
+            title,
+            body,
+            content_type,
+            warning: None,
+            images: vec![],
+            incomplete: false,
+        });
     }
     reject_protection_page(html)?;
     let (title, description) = extract_link_metadata(html).or_else(|error| {
-        document.select(&Selector::parse("h1").unwrap()).next()
-            .map(|node| (node.text().collect::<String>().trim().chars().take(500).collect::<String>(), String::new()))
+        document
+            .select(&Selector::parse("h1").unwrap())
+            .next()
+            .map(|node| {
+                (
+                    node.text()
+                        .collect::<String>()
+                        .trim()
+                        .chars()
+                        .take(500)
+                        .collect::<String>(),
+                    String::new(),
+                )
+            })
             .filter(|(title, _)| !title.is_empty())
             .ok_or(error)
     })?;
@@ -595,14 +667,27 @@ fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Sour
     if !description.trim().is_empty() {
         context.push(description);
     } else if let Some(text) = rendered_text {
-        let preview: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(1400).collect();
+        let preview: String = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(1400)
+            .collect();
         if !preview.is_empty() && preview != title {
             context.push(preview);
         }
     } else {
         let selector = Selector::parse("h1, h2, h3, p, a[href]").unwrap();
         for element in document.select(&selector).take(100) {
-            let text: String = element.text().flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ").chars().take(240).collect();
+            let text: String = element
+                .text()
+                .flat_map(str::split_whitespace)
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(240)
+                .collect();
             if text.chars().count() >= 2 && text != title && !context.contains(&text) {
                 context.push(text);
             }
@@ -880,6 +965,27 @@ pub async fn analyze(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_a_portal_from_an_article_on_the_same_site() {
+        let portal = r#"<title>开发资源导航</title><meta name="description" content="查找开发工具和入门教程。">
+            <main><h1>开发资源</h1><article><h2>工具目录</h2><a href="/tools">浏览工具</a></article>
+            <article><h2>教程</h2><a href="/guides">浏览教程</a></article><img src="/banner.jpg"></main>"#;
+        let source = web_source(portal, "https://example.com/resources", None).unwrap();
+        assert_eq!(source.content_type, ContentKind::Website);
+        assert_eq!(source.page_intro(), "查找开发工具和入门教程。");
+        assert!(source.images.is_empty());
+
+        let article = "<title>开发教程</title><article><h1>开发教程</h1><p>安装开发工具。</p><pre><code>cargo build</code></pre></article>";
+        let source = web_source(article, "https://example.com/resources/setup", None).unwrap();
+        assert_eq!(source.content_type, ContentKind::Article);
+        assert!(source.body.contains("cargo build"));
+
+        let structured = r#"<title>新闻正文</title><script type="application/ld+json">{"@graph":[{"@type":"WebSite"},{"@type":"NewsArticle"}]}</script><main><p>一则简讯。</p></main>"#;
+        let source = web_source(structured, "https://example.com/news/123", None).unwrap();
+        assert_eq!(source.content_type, ContentKind::Article);
+        assert_eq!(source.body, "一则简讯。");
+    }
 
     #[test]
     fn rejects_protection_pages_without_rejecting_articles_about_bots() {

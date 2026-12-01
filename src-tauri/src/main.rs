@@ -789,10 +789,16 @@ fn save_item_in_db_with_options(
     validate_item_metadata(title, &item.summary)?;
     let tags = analysis::normalize_manual_tags(item.tags)?;
     let tags = serde_json::to_string(&tags).map_err(|e| e.to_string())?;
-    let analyzed_kind = item.content_type.filter(|kind| *kind != content_kind::ContentKind::Note);
+    let analyzed_kind = item
+        .content_type
+        .filter(|kind| *kind != content_kind::ContentKind::Note);
     let content_type = analyzed_kind.unwrap_or_else(|| content_kind::detect(parsed.as_str()));
-    let link_only = content_type.is_link_only();
-    let body = if link_only { String::new() } else { item.body.unwrap_or_default() };
+    let link_only = analyzed_kind.is_some_and(|kind| kind.is_link_only());
+    let body = if link_only {
+        String::new()
+    } else {
+        item.body.unwrap_or_default()
+    };
     if body.len() > 2 * 1024 * 1024 {
         return Err("正文过长".into());
     }
@@ -801,7 +807,11 @@ fn save_item_in_db_with_options(
         return Err("内容提示过长".into());
     }
     let source_incomplete = item.source_incomplete.unwrap_or(!source_note.is_empty());
-    let images = if link_only { vec![] } else { item.images.unwrap_or_default() };
+    let images = if link_only {
+        vec![]
+    } else {
+        item.images.unwrap_or_default()
+    };
     if images.len() > 24 {
         return Err("图片数量超过限制".into());
     }
@@ -833,8 +843,9 @@ fn save_item_in_db_with_options(
     if only_new && old_body.is_some() {
         return Ok(false);
     }
-    let replace_source = analyzed_kind.is_some_and(|kind| kind.is_link_only())
-        || (!body.is_empty() && (!source_incomplete || old_body.as_deref().unwrap_or("").is_empty()));
+    let replace_source = link_only
+        || (!body.is_empty()
+            && (!source_incomplete || old_body.as_deref().unwrap_or("").is_empty()));
     tx.execute(
         "INSERT INTO items (url, title, summary, tags, body, source_note, content_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(url) DO UPDATE SET title=excluded.title, summary=excluded.summary, tags=excluded.tags, content_type=CASE WHEN ?8 THEN excluded.content_type ELSE items.content_type END, body=CASE WHEN ?8 THEN excluded.body ELSE items.body END, source_note=CASE WHEN ?8 THEN excluded.source_note ELSE items.source_note END",
         params![parsed.as_str(), title, item.summary.trim(), tags, body, source_note, content_type.as_str(), replace_source],
@@ -1136,7 +1147,9 @@ async fn fetch_reader_content(
     if existing.url.is_empty() {
         return Err("手写文章没有原网页，不能重新获取。".into());
     }
-    if (!existing.body.trim().is_empty() || existing.content_type.is_link_only()) && !force.unwrap_or(false) {
+    if (!existing.body.trim().is_empty() || existing.content_type.is_link_only())
+        && !force.unwrap_or(false)
+    {
         return Ok(existing);
     }
     let key = read_key(&app)?;
@@ -1166,15 +1179,14 @@ async fn fetch_reader_content(
         )
     } else {
         let mut source = analysis::fetch_source(&app, &existing.url, browser).await?;
-        let summary = existing.summary.trim().is_empty().then(|| source.page_intro());
+        let intro = source.page_intro();
+        let summary = (!intro.is_empty()).then_some(intro);
         let note = if summary.as_ref().is_some_and(|value| !value.is_empty()) {
             "未配置 AI，已使用网页提供的信息作为简介。"
         } else {
             "未配置 AI，已保留原简介。"
         };
-        source.warning = Some(format!(
-            "{}{note}", source.warning.unwrap_or_default()
-        ));
+        source.warning = Some(format!("{}{note}", source.warning.unwrap_or_default()));
         (source, summary)
     };
     replace_reader_source_in_db(&mut database(&app)?, &existing, source, summary.as_deref())
@@ -1576,6 +1588,32 @@ mod tests {
         assert_eq!(result.summary, "手工修改");
         assert_eq!(result.body, "原正文");
         assert!(replace_reader_source_in_db(&mut conn, &result, source(), Some(" ")).is_err());
+    }
+
+    #[test]
+    fn refetch_reclassifies_a_legacy_portal_and_preserves_manual_summary_edits() {
+        use super::*;
+        let mut conn = Connection::open_in_memory().unwrap();
+        initialize_database(&conn).unwrap();
+        conn.execute("INSERT INTO items(id,url,title,body,summary,tags,content_type) VALUES(1,'https://example.com/resources','资源站','旧的网页布局','旧简介','[\"工具\"]','article')", []).unwrap();
+        let existing = get_reader_item_in_db(&conn, 1).unwrap();
+        conn.execute("UPDATE items SET summary='手工简介' WHERE id=1", [])
+            .unwrap();
+        let source = analysis::Source {
+            title: "资源站".into(),
+            body: "用于总结的网页信息".into(),
+            content_type: content_kind::ContentKind::Website,
+            warning: None,
+            images: vec![],
+            incomplete: false,
+        };
+        let result =
+            replace_reader_source_in_db(&mut conn, &existing, source, Some("新的 AI 简介"))
+                .unwrap();
+        assert_eq!(result.content_type, content_kind::ContentKind::Website);
+        assert!(result.body.is_empty());
+        assert!(result.images.is_empty());
+        assert_eq!(result.summary, "手工简介");
     }
 
     #[test]

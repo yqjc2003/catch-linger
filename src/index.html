@@ -31,7 +31,7 @@
     <div id="items"></div>
   </main>
   <main id="reader" aria-label="阅读区">
-    <div id="reader-placeholder" class="reader-placeholder"><svg class="placeholder-symbol" viewBox="0 0 40 40" aria-hidden="true"><path d="M10 4.5h13l7 7v24H10z M23 4.5v7h7 M15 18h10 M15 23h10 M15 28h7"/></svg><h2>选择一篇文章</h2><p>在这里安静地阅读</p></div>
+    <div id="reader-placeholder" class="reader-placeholder"><svg class="placeholder-symbol" viewBox="0 0 40 40" aria-hidden="true"><path d="M10 4.5h13l7 7v24H10z M23 4.5v7h7 M15 18h10 M15 23h10 M15 28h7"/></svg><h2>选择一条收藏</h2></div>
     <div id="reader-content" hidden>
       <div class="reader-actions">
         <button id="back" class="reader-icon-button" type="button" aria-label="关闭阅读" title="关闭阅读"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
@@ -53,7 +53,10 @@
       </div>
       <p id="reader-status" role="status"></p>
       <article class="reading-page" id="reading-page" aria-labelledby="reader-title">
-        <h1 id="reader-title"></h1><p id="reader-url-container" class="reader-url"><a id="reader-url" href="#"></a></p><button id="open-video" class="text-button video-link" type="button" hidden>打开视频 ↗</button><form id="reader-editor" class="reader-editor" hidden><label for="reader-editor-input">编辑原文（Markdown）</label><textarea id="reader-editor-input" rows="20" spellcheck="false"></textarea><p class="hint">保存后会重新排版；已有图片和批注会保留。</p><div class="reader-editor-actions"><button id="cancel-reader-edit" type="button">取消</button><button id="save-reader-edit" type="submit">保存修改</button></div><p id="reader-edit-message" role="status"></p></form><div id="reader-body" class="reader-body"></div>
+        <h1 id="reader-title"></h1><p id="reader-url-container" class="reader-url"><a id="reader-url" href="#"></a></p>
+        <button id="open-reader-link" class="text-button reader-link" type="button" hidden>打开原网页 ↗</button>
+        <section id="reader-summary" class="reader-summary" aria-labelledby="reader-summary-heading" hidden><h2 id="reader-summary-heading">简介</h2><p id="reader-summary-text"></p></section>
+        <form id="reader-editor" class="reader-editor" hidden><label for="reader-editor-input">编辑原文（Markdown）</label><textarea id="reader-editor-input" rows="20" spellcheck="false"></textarea><p class="hint">保存后会重新排版；已有图片和批注会保留。</p><div class="reader-editor-actions"><button id="cancel-reader-edit" type="button">取消</button><button id="save-reader-edit" type="submit">保存修改</button></div><p id="reader-edit-message" role="status"></p></form><div id="reader-body" class="reader-body"></div>
         <div id="reader-empty" class="reader-empty" hidden><p>暂无保存的正文，请通过标题下的链接访问原网页。</p><button id="retry-reader-content" class="text-button" type="button">尝试重新获取正文</button></div>
         <section class="notes-section"><h2>阅读笔记</h2><p class="hint">选择正文或代码，或在图片上点击右键，然后选择“添加批注”。</p><form id="note-form"><label for="note-input">记录你的想法</label><textarea id="note-input" maxlength="10000" rows="3" required></textarea><button type="submit">保存笔记</button></form><p id="note-message" role="status"></p><div id="notes"></div></section>
       </article>
@@ -72,7 +75,7 @@
   <form id="add-form" class="stack">
     <label>添加方式<select name="mode"><option value="link">收录链接</option><option value="note">手写文章</option></select></label>
     <div id="link-fields"><div class="fields"><label>网址<input name="url" type="url" placeholder="https://" required></label><button id="analyze" type="button">解析网页</button></div>
-    <p id="content-kind-hint" class="hint" role="status">文章提取正文；GitHub 读取公开 README 或用户资料；视频读取公开介绍。无法读取时可手工填写并保存。</p>
+    <p id="content-kind-hint" class="hint" role="status">文章提取正文，门户、资源站等网站只生成简介。</p>
     <p class="hint">无法获取内容时，可手工填写标题、简介和标签；没有正文也可以保存。</p></div>
     <label>标题<input name="title" maxlength="500" required></label>
     <label>摘要<textarea name="summary" maxlength="2000" rows="3"></textarea></label>

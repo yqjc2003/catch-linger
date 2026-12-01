@@ -182,6 +182,7 @@ editTagsForm.addEventListener('submit', async (event) => {
     if (currentItem?.id === item.id) {
       currentItem = { ...currentItem, title: item.title.trim(), summary: item.summary.trim(), tags: item.tags };
       readerTitle.textContent = currentItem.title;
+      if (isLinkOnly(currentItem)) showReaderKind(currentItem);
       if (item.body !== null) await openReader(currentItem);
     }
     await refresh();
@@ -301,6 +302,7 @@ let pendingBody = '';
 let pendingSourceNote = '';
 let pendingImages = [];
 let pendingSourceIncomplete = false;
+let pendingContentType = null;
 let classificationVersion = 0;
 let classificationTimer;
 const contentKindHint = document.querySelector('#content-kind-hint');
@@ -314,15 +316,16 @@ function setAddMode() {
 }
 form.elements.mode.addEventListener('change', setAddMode);
 const contentHints = {
-  article: '识别为文章：解析时会提取正文并发送给已配置的 AI 服务，用于生成摘要和标签。',
-  repo: '识别为代码仓库：GitHub 项目会读取公开 README 并交给已配置的 AI 服务分析。',
-  profile: '识别为 GitHub 用户：读取公开简介和 Profile README 并交给已配置的 AI 服务分析。',
+  article: '将读取网页来判断类型。文章提取正文，其他网站只生成简介。',
+  website: '已识别为网站，仅保存标题、链接和简介。',
+  repo: '识别为代码仓库：根据公开项目信息生成简介。',
+  profile: '识别为 GitHub 用户：根据公开资料生成简介。',
   video: '识别为视频：读取公开介绍并交给已配置的 AI 服务分析。',
 };
 async function showContentKind(url) {
   const version = ++classificationVersion;
   if (!url || !form.elements.url.checkValidity()) {
-    contentKindHint.textContent = '文章提取正文；GitHub 读取公开 README 或用户资料；视频读取公开介绍。';
+    contentKindHint.textContent = '文章提取正文，门户、资源站等网站只生成简介。';
     return;
   }
   try {
@@ -352,6 +355,12 @@ async function analyzeUrl() {
     pendingSourceNote = result.warning || '';
     pendingImages = result.images || [];
     pendingSourceIncomplete = !!result.source_incomplete;
+    pendingContentType = result.content_type;
+    classificationVersion++;
+    clearTimeout(classificationTimer);
+    contentKindHint.textContent = result.content_type === 'article' && result.body.trim()
+      ? '已识别为文章，收录时会保存正文。'
+      : contentHints[result.content_type];
     lastAnalyzedUrl = url;
     message.textContent = result.warning || '解析完成，可以检查或修改后保存。';
   } catch (error) {
@@ -376,6 +385,7 @@ form.elements.url.addEventListener('input', () => {
     pendingSourceNote = '';
     pendingImages = [];
     pendingSourceIncomplete = false;
+    pendingContentType = null;
     lastAnalyzedUrl = '';
   }
 });
@@ -494,7 +504,7 @@ function renderItems() {
     title.addEventListener('click', () => openReader(item));
     const url = document.createElement('small'); url.className = 'item-source';
     const type = item.content_type === 'profile' ? 'repo' : item.content_type;
-    const icons = { article: ['文章链接', 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6'], video: ['视频链接', 'M3 5h18v14H3z M10 9l5 3-5 3z'], repo: ['代码库', 'M5 3h13v18H5z M8 3v18 M11 8l-2 2 2 2 M14 8l2 2-2 2'], note: ['笔记文章', 'M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5'] };
+    const icons = { article: ['文章链接', 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6'], website: ['网站链接', 'M4 5h16v14H4z M4 9h16 M7 7h.1'], video: ['视频链接', 'M3 5h18v14H3z M10 9l5 3-5 3z'], repo: ['代码库', 'M5 3h13v18H5z M8 3v18 M11 8l-2 2 2 2 M14 8l2 2-2 2'], note: ['笔记文章', 'M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5'] };
     const [label, path] = icons[type] || icons.article;
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('role', 'img'); icon.setAttribute('aria-label', label); icon.classList.add('item-kind-icon');
@@ -559,12 +569,12 @@ form.addEventListener('submit', async (event) => {
   if (data.get('mode') === 'note') {
     try {
       await invoke('create_note_article', { note: { title: data.get('title'), summary: data.get('summary'), tags: parsedTags(data.get('tags')), body: data.get('body') } });
-      form.reset(); setAddMode(); lastAnalyzedUrl = ''; pendingBody = ''; pendingSourceNote = ''; pendingImages = []; pendingSourceIncomplete = false; classificationVersion++; await refresh(); addDialog.close();
+      form.reset(); setAddMode(); lastAnalyzedUrl = ''; pendingBody = ''; pendingSourceNote = ''; pendingImages = []; pendingSourceIncomplete = false; pendingContentType = null; classificationVersion++; await refresh(); addDialog.close();
     } catch (error) { message.textContent = String(error); }
     return;
   }
-  const item = { url: data.get('url'), title: data.get('title'), summary: data.get('summary'), tags: data.get('tags').split(/[,，]/).map((tag) => tag.trim()).filter(Boolean), body: pendingBody, source_note: pendingSourceNote, images: pendingImages, source_incomplete: pendingSourceIncomplete };
-  try { await invoke('save_item', { item }); form.reset(); setAddMode(); lastAnalyzedUrl = ''; pendingBody = ''; pendingSourceNote = ''; pendingImages = []; pendingSourceIncomplete = false; classificationVersion++; await showContentKind(''); await refresh(); addDialog.close(); }
+  const item = { url: data.get('url'), title: data.get('title'), summary: data.get('summary'), tags: data.get('tags').split(/[,，]/).map((tag) => tag.trim()).filter(Boolean), body: pendingBody, source_note: pendingSourceNote, images: pendingImages, source_incomplete: pendingSourceIncomplete, content_type: pendingContentType };
+  try { await invoke('save_item', { item }); form.reset(); setAddMode(); lastAnalyzedUrl = ''; pendingBody = ''; pendingSourceNote = ''; pendingImages = []; pendingSourceIncomplete = false; pendingContentType = null; classificationVersion++; await showContentKind(''); await refresh(); addDialog.close(); }
   catch (error) { message.textContent = String(error); }
 });
 refreshSettings().catch((error) => { showSettingsFeedback('settings', String(error)); });
@@ -591,6 +601,9 @@ const retryReaderContent = document.querySelector('#retry-reader-content');
 const refreshReaderContent = document.querySelector('#refresh-reader-content');
 const readerTitle = document.querySelector('#reader-title');
 const readerUrl = document.querySelector('#reader-url');
+const openReaderLink = document.querySelector('#open-reader-link');
+const readerSummary = document.querySelector('#reader-summary');
+const readerSummaryText = document.querySelector('#reader-summary-text');
 const annotationDialog = document.querySelector('#annotation-dialog');
 const annotationForm = document.querySelector('#annotation-form');
 const annotationMenu = document.querySelector('#annotation-context-menu');
@@ -619,12 +632,13 @@ function mayLeaveReaderEditor() {
   return !readerEditing || readerEditorInput.value === currentReaderData?.body || window.confirm('正文有未保存的修改，确定放弃吗？');
 }
 function setReaderEditing(editing) {
+  const linkOnly = isLinkOnly(currentItem);
   readerEditing = editing;
   readerEditor.hidden = !editing;
-  readerBody.hidden = editing;
-  readerNotesSection.hidden = editing;
-  readerEmpty.hidden = editing || !!currentReaderData?.body.trim();
-  editReaderButton.hidden = editing;
+  readerBody.hidden = editing || linkOnly;
+  readerNotesSection.hidden = editing || linkOnly;
+  readerEmpty.hidden = editing || linkOnly || !!currentReaderData?.body.trim();
+  editReaderButton.hidden = editing || linkOnly;
   refreshReaderContent.hidden = editing || !currentItem?.url;
   readingEstimate.hidden = editing;
 }
@@ -841,6 +855,23 @@ function applyReaderSettings() {
 }
 [font, size, color, theme].forEach((control) => control.addEventListener('input', applyReaderSettings));
 applyReaderSettings();
+function isLinkOnly(item) {
+  return !!item?.url && ['website', 'repo', 'profile', 'video'].includes(item.content_type);
+}
+function showReaderKind(item) {
+  const linkOnly = isLinkOnly(item);
+  openReaderLink.hidden = !linkOnly;
+  openReaderLink.textContent = item.content_type === 'video' ? '打开视频 ↗' : '打开原网页 ↗';
+  readerSummary.hidden = !linkOnly;
+  readerSummaryText.textContent = linkOnly ? item.summary.trim() || '暂无简介' : '';
+  readerBody.hidden = linkOnly;
+  readerNotesSection.hidden = linkOnly;
+  editReaderButton.hidden = linkOnly;
+  document.querySelector('#export-md').hidden = linkOnly;
+  document.querySelector('#export-pdf').hidden = linkOnly;
+  refreshReaderContent.hidden = !item.url;
+  refreshReaderContent.textContent = linkOnly ? '更新简介' : '重新获取正文';
+}
 async function openReader(item, annotation = null) {
   readerOperations.open = false;
   if (!mayLeaveReaderEditor()) return;
@@ -869,9 +900,8 @@ async function openReader(item, annotation = null) {
   document.querySelector('#reader-url-container').hidden = !item.url;
   if (item.url) readerUrl.href = item.url;
   else readerUrl.removeAttribute('href');
-  document.querySelector('#open-video').hidden = item.content_type !== 'video' || !item.url;
-  refreshReaderContent.hidden = !item.url;
-  document.querySelector('#reader-empty p').textContent = !item.url ? '暂无正文，可通过“编辑收藏”填写文章内容。' : item.content_type === 'video' ? '暂无保存的视频简介，可尝试重新获取或打开原视频。' : item.content_type === 'repo' ? '暂无保存的项目内容，可尝试重新获取或打开原网页。' : '暂无保存的正文，请通过标题下的链接访问原网页。';
+  showReaderKind(item);
+  document.querySelector('#reader-empty p').textContent = !item.url ? '暂无正文，可通过“编辑收藏”填写文章内容。' : '暂无保存的正文，请通过标题下的链接访问原网页。';
   retryReaderContent.hidden = !item.url;
   readerBody.textContent = '正在读取正文……';
   readerEmpty.hidden = true;
@@ -880,14 +910,14 @@ async function openReader(item, annotation = null) {
   readerStatus.textContent = '';
   document.querySelector('#notes').replaceChildren();
   document.querySelector('#note-message').textContent = '';
-  refreshNotes(item.id).catch((error) => { document.querySelector('#note-message').textContent = String(error); });
+  if (!isLinkOnly(item)) refreshNotes(item.id).catch((error) => { document.querySelector('#note-message').textContent = String(error); });
   reader.scrollTop = 0;
   try {
     const result = await invoke('get_reader_item', { id: item.id });
     if (version !== readerVersion) return;
     await showReaderContent(result, item, version, annotation);
   } catch (error) {
-    if (version === readerVersion) readerBody.textContent = String(error);
+    if (version === readerVersion) readerStatus.textContent = String(error);
   }
 }
 async function showReaderContent(result, item, version, annotation = null) {
@@ -899,23 +929,24 @@ async function showReaderContent(result, item, version, annotation = null) {
   restoringPosition = false;
   readingBlocks = [];
   readingEstimate.hidden = true;
-  readerStatus.textContent = result.source_note || '';
+  readerStatus.textContent = '';
   readerBody.replaceChildren();
-  if (!result.body.trim() && item.content_type === 'video' && result.summary.trim()) {
-    const paragraph = document.createElement('p'); paragraph.textContent = result.summary;
-    readerBody.append(paragraph);
-    readerStatus.textContent = result.source_note || '未获取到视频原始简介，显示保存的摘要。';
+  item.content_type = result.content_type;
+  item.summary = result.summary;
+  showReaderKind(item);
+  if (isLinkOnly(item)) {
     readerEmpty.hidden = true;
-  } else {
-    readerEmpty.hidden = !!result.body.trim();
-    if (!result.body.trim()) { editReaderButton.disabled = false; if (annotation) jumpToAnnotation(annotation); return; }
-    const html = await invoke('render_markdown', { body: result.body, images: result.images || [] });
-    if (version !== readerVersion) return;
-    // HTML 由 Rust 的 Markdown 渲染器和白名单清理器共同生成。
-    readerBody.innerHTML = html;
-    await waitForReaderImages(readerBody.querySelectorAll('img'));
-    if (version !== readerVersion) return;
+    return;
   }
+  readerStatus.textContent = result.source_note || '';
+  readerEmpty.hidden = !!result.body.trim();
+  if (!result.body.trim()) { editReaderButton.disabled = false; if (annotation) jumpToAnnotation(annotation); return; }
+  const html = await invoke('render_markdown', { body: result.body, images: result.images || [] });
+  if (version !== readerVersion) return;
+  // HTML 由 Rust 的 Markdown 渲染器和白名单清理器共同生成。
+  readerBody.innerHTML = html;
+  await waitForReaderImages(readerBody.querySelectorAll('img'));
+  if (version !== readerVersion) return;
   readingBlocks = [...readerBody.children].map((element) => measureReadingText(element.textContent || ''));
   scheduleReadingEstimate();
   refreshNotes(item.id).catch((error) => { document.querySelector('#note-message').textContent = String(error); });
@@ -935,18 +966,19 @@ async function showReaderContent(result, item, version, annotation = null) {
 }
 async function retrieveReaderContent(force) {
   if (!currentItem || readerEditing) return;
-  if (force && !window.confirm('重新获取会替换当前保存的正文和图片，并重新生成简介。继续吗？')) return;
   const item = currentItem;
+  const linkOnly = isLinkOnly(item);
+  if (force && !window.confirm(linkOnly ? '重新读取网页并更新简介。继续吗？' : '重新获取会重新判断网页类型，并更新正文和简介。继续吗？')) return;
   const version = readerVersion;
   retryReaderContent.disabled = true;
   refreshReaderContent.disabled = true;
   editReaderButton.disabled = true;
-  readerStatus.textContent = '正在后台重新获取正文并总结简介；若需登录或验证，将显示收录窗口……';
+  readerStatus.textContent = linkOnly ? '正在读取网页并更新简介……' : '正在后台读取网页；若需登录或验证，将显示收录窗口……';
   try {
     const result = await invoke('fetch_reader_content', { id: item.id, force });
     if (version === readerVersion) { item.title = result.title; item.summary = result.summary; readerTitle.textContent = result.title; await showReaderContent(result, item, version); await refresh(); }
   } catch (error) {
-    if (version === readerVersion) { readerStatus.textContent = `无法获取正文：${String(error)}`; editReaderButton.disabled = !currentReaderData; }
+    if (version === readerVersion) { readerStatus.textContent = `${linkOnly ? '无法更新简介' : '无法获取正文'}：${String(error)}`; editReaderButton.disabled = !currentReaderData || linkOnly; }
   } finally {
     if (version === readerVersion) { retryReaderContent.disabled = false; refreshReaderContent.disabled = false; }
   }
@@ -1068,7 +1100,7 @@ readerUrl.addEventListener('click', async (event) => {
   try { await invoke('open_original', { url: currentItem.url }); }
   catch (error) { readerStatus.textContent = String(error); }
 });
-document.querySelector('#open-video').addEventListener('click', async () => {
+openReaderLink.addEventListener('click', async () => {
   try { await invoke('open_original', { url: currentItem.url }); }
   catch (error) { readerStatus.textContent = String(error); }
 });
