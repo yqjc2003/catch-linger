@@ -36,13 +36,19 @@
       <div class="reader-actions">
         <button id="back" class="reader-icon-button" type="button" aria-label="关闭阅读" title="关闭阅读"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
         <div class="reader-action-group">
-          <button id="export-md" class="text-button" type="button">导出 Markdown</button><button id="export-pdf" class="text-button" type="button">导出 PDF</button>
           <button id="edit-reader-body" class="reader-icon-button" type="button" aria-label="编辑原文" title="编辑原文" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4"/></svg></button>
-          <button id="refresh-reader-content" class="reader-icon-button" type="button" aria-label="重新获取正文" title="重新获取正文；已配置 AI 时会尝试整理格式"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 9a7.5 7.5 0 0 1 13-2l2 5M19 15a7.5 7.5 0 0 1-13 2l-2-5"/></svg></button>
           <button id="toggle-fullscreen" class="reader-icon-button" type="button" aria-pressed="false" aria-label="展开阅读区" title="展开阅读区">
             <svg class="expand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4M4 4l6 6M16 20h4v-4m0 4-6-6"/></svg>
             <svg class="shrink-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h6V4m0 6L4 4m16 10h-6v6m0-6 6 6"/></svg>
           </button>
+          <details id="reader-operations" class="reader-operations">
+            <summary aria-label="更多阅读操作" title="更多阅读操作"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></summary>
+            <div class="reader-operations-panel">
+              <button id="export-md" type="button">导出 Markdown</button>
+              <button id="export-pdf" type="button">导出 PDF</button>
+              <button id="refresh-reader-content" type="button">重新获取正文</button>
+            </div>
+          </details>
         </div>
       </div>
       <p id="reader-status" role="status"></p>

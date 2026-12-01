@@ -51,14 +51,34 @@ document.querySelector('#backup-form').addEventListener('submit', async (event) 
 });
 backupData();
 setInterval(() => backupData(), 5 * 60 * 1000);
-document.querySelector('#export-md').addEventListener('click', async () => {
+const readerOperations = document.querySelector('#reader-operations');
+readerOperations.addEventListener('click', (event) => {
+  if (event.target.closest('.reader-operations-panel button')) readerOperations.open = false;
+});
+document.addEventListener('click', (event) => {
+  if (readerOperations.open && !readerOperations.contains(event.target)) readerOperations.open = false;
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && readerOperations.open) {
+    readerOperations.open = false;
+    readerOperations.querySelector('summary').focus();
+  }
+});
+async function exportReaderContent(format) {
   if (!currentItem) return;
-  try { readerStatus.textContent = `已导出：${await invoke('export_markdown', { id: currentItem.id })}`; }
-  catch (error) { readerStatus.textContent = `导出失败：${error}`; }
-});
-document.querySelector('#export-pdf').addEventListener('click', () => {
-  if (currentItem && currentReaderData) window.print();
-});
+  if (readerEditing) { readerStatus.textContent = '请先保存或取消正文编辑，再导出。'; return; }
+  const version = readerVersion;
+  const buttons = [document.querySelector('#export-md'), document.querySelector('#export-pdf')];
+  buttons.forEach(button => { button.disabled = true; });
+  readerStatus.textContent = '请选择保存路径……';
+  try {
+    const path = await invoke(format === 'pdf' ? 'export_pdf' : 'export_markdown', { id: currentItem.id });
+    if (version === readerVersion) readerStatus.textContent = path ? `已导出：${path}` : '已取消导出。';
+  } catch (error) { if (version === readerVersion) readerStatus.textContent = `导出失败：${error}`; }
+  finally { buttons.forEach(button => { button.disabled = false; }); }
+}
+document.querySelector('#export-md').addEventListener('click', () => exportReaderContent('md'));
+document.querySelector('#export-pdf').addEventListener('click', () => exportReaderContent('pdf'));
 function showSettingsFeedback(prefix, message = '', success = false) {
   const ok = document.querySelector(`#${prefix}-success`);
   const error = document.querySelector(`#${prefix}-message`);
@@ -480,7 +500,7 @@ function renderItems() {
     icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('role', 'img'); icon.setAttribute('aria-label', label); icon.classList.add('item-kind-icon');
     const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path'); shape.setAttribute('d', path); icon.append(shape);
     const titleText = document.createElement('span'); titleText.textContent = item.title; title.append(icon, titleText);
-    const address = document.createElement('span'); address.textContent = item.url || '';
+    const address = document.createElement('span'); address.textContent = item.url || ''; address.title = item.url || '';
     url.append(address);
     const summary = document.createElement('p'); summary.textContent = item.summary;
     const footer = document.createElement('div'); footer.className = 'item-footer';
@@ -822,6 +842,7 @@ function applyReaderSettings() {
 [font, size, color, theme].forEach((control) => control.addEventListener('input', applyReaderSettings));
 applyReaderSettings();
 async function openReader(item, annotation = null) {
+  readerOperations.open = false;
   if (!mayLeaveReaderEditor()) return;
   if (readerEditing) setReaderEditing(false);
   clearTimeout(positionTimer);
@@ -914,16 +935,16 @@ async function showReaderContent(result, item, version, annotation = null) {
 }
 async function retrieveReaderContent(force) {
   if (!currentItem || readerEditing) return;
-  if (force && !window.confirm('重新获取会替换当前保存的正文和图片。继续吗？')) return;
+  if (force && !window.confirm('重新获取会替换当前保存的正文和图片，并重新生成简介。继续吗？')) return;
   const item = currentItem;
   const version = readerVersion;
   retryReaderContent.disabled = true;
   refreshReaderContent.disabled = true;
   editReaderButton.disabled = true;
-  readerStatus.textContent = '正在重新获取正文……';
+  readerStatus.textContent = '正在后台重新获取正文并总结简介；若需登录或验证，将显示收录窗口……';
   try {
     const result = await invoke('fetch_reader_content', { id: item.id, force });
-    if (version === readerVersion) await showReaderContent(result, item, version);
+    if (version === readerVersion) { item.title = result.title; item.summary = result.summary; readerTitle.textContent = result.title; await showReaderContent(result, item, version); await refresh(); }
   } catch (error) {
     if (version === readerVersion) { readerStatus.textContent = `无法获取正文：${String(error)}`; editReaderButton.disabled = !currentReaderData; }
   } finally {

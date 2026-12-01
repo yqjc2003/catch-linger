@@ -1,0 +1,18 @@
+@page { size: A4; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: white; color: #222; }
+body { font-family: "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; font-size: 11pt; line-height: 1.8; overflow-wrap: anywhere; }
+h1 { margin: 0 0 14pt; font-size: 22pt; line-height: 1.4; }
+h2, h3, h4 { break-after: avoid; line-height: 1.5; margin: 20pt 0 9pt; }
+#source { color: #666; font-size: 9pt; margin: 0 0 22pt; }
+p { margin: 0 0 12pt; orphans: 3; widows: 3; }
+img { display: block; max-width: 100%; max-height: 230mm; object-fit: contain; margin: 12pt auto; break-inside: avoid; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f5f5; padding: 10pt; border: 1px solid #ddd; }
+code { font-family: Consolas, "Microsoft YaHei", monospace; font-size: 9pt; }
+table { width: 100%; border-collapse: collapse; margin: 12pt 0; table-layout: fixed; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th, td { border: 1px solid #bbb; padding: 5pt 7pt; text-align: left; }
+th { background: #f1f3f2; }
+blockquote { margin: 12pt 0; padding-left: 12pt; border-left: 3pt solid #bbb; color: #555; }
+a { color: #345b48; text-decoration: underline; }

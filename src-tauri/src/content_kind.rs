@@ -1,11 +1,11 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// 仅表示内容的技术形态，不作为语义分类。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContentKind {
     Article,
+    Website,
     Repo,
     Profile,
     Video,
@@ -16,6 +16,7 @@ impl ContentKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Article => "article",
+            Self::Website => "website",
             Self::Repo => "repo",
             Self::Profile => "profile",
             Self::Video => "video",
@@ -25,12 +26,17 @@ impl ContentKind {
     pub fn from_stored(value: &str, url: &str) -> Self {
         match value {
             "article" => Self::Article,
+            "website" => Self::Website,
             "repo" => Self::Repo,
             "profile" => Self::Profile,
             "video" => Self::Video,
             "note" => Self::Note,
             _ => detect(url),
         }
+    }
+
+    pub fn is_link_only(self) -> bool {
+        !matches!(self, Self::Article | Self::Note)
     }
 }
 

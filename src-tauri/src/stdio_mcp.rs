@@ -106,21 +106,43 @@ pub fn run() -> Result<(), String> {
         json!({ "data_dir": crate::data_dir(app.handle()).ok().map(|path| path.to_string_lossy().into_owned()) }),
     );
     let server = crate::local_mcp::LocalServer::new(app.handle().clone());
-    let result = tauri::async_runtime::block_on(async move {
-        let service = server
-            .serve(rmcp::transport::stdio())
-            .await
-            .map_err(|e| format!("MCP 启动失败：{e}"))?;
-        log_event("service_ready", json!({}));
-        service
-            .waiting()
-            .await
-            .map_err(|e| format!("MCP 服务失败：{e}"))?;
-        Ok(())
+    // Keep the native event loop alive: browser fallback needs WebView2 even
+    // when the collection is accessed only through stdio.
+    let handle = app.handle().clone();
+    let outcome = std::sync::Arc::new(Mutex::new(Ok(())));
+    let saved_outcome = outcome.clone();
+    tauri::async_runtime::spawn(async move {
+        let result: Result<(), String> = async move {
+            let service = server
+                .serve(rmcp::transport::stdio())
+                .await
+                .map_err(|e| format!("MCP 启动失败：{e}"))?;
+            log_event("service_ready", json!({}));
+            service
+                .waiting()
+                .await
+                .map_err(|e| format!("MCP 服务失败：{e}"))?;
+            Ok(())
+        }
+        .await;
+        match &result {
+            Ok(()) => log_event("process_stopped", json!({})),
+            Err(error) => log_event("service_error", json!({"message": error})),
+        }
+        let code = if result.is_ok() { 0 } else { 1 };
+        if let Ok(mut saved) = saved_outcome.lock() {
+            *saved = result;
+        }
+        handle.exit(code);
     });
-    match &result {
-        Ok(()) => log_event("process_stopped", json!({})),
-        Err(error) => log_event("service_error", json!({"message": error})),
-    }
+    app.run(|_, event| {
+        if let tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } = event
+        {
+            api.prevent_exit();
+        }
+    });
+    let result = outcome.lock().map_err(|_| "无法读取 MCP 退出状态")?.clone();
     result
 }

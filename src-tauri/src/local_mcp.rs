@@ -165,7 +165,7 @@ impl LocalServer {
             )]));
         }
         let result = crate::analyze_url(self.app.clone(), normalized.clone()).await;
-        let (title, summary, tags, body, warning, images, incomplete) = match result {
+        let (title, summary, tags, body, warning, images, incomplete, content_type) = match result {
             Ok(data) => (
                 data.title,
                 data.summary,
@@ -174,6 +174,7 @@ impl LocalServer {
                 data.warning,
                 data.images,
                 data.source_incomplete,
+                Some(data.content_type),
             ),
             Err(error) => (
                 normalized.chars().take(500).collect(),
@@ -185,6 +186,7 @@ impl LocalServer {
                 )),
                 vec![],
                 true,
+                None,
             ),
         };
         let item = SaveItem {
@@ -196,6 +198,7 @@ impl LocalServer {
             source_note: warning.clone(),
             images: Some(images),
             source_incomplete: Some(incomplete),
+            content_type,
         };
         let created = save_item_in_db_with_options(
             &database(&self.app)

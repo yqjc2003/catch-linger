@@ -2,7 +2,9 @@
 
 mod analysis;
 mod assets;
+mod browser_capture;
 mod content_kind;
+mod export;
 mod local_mcp;
 mod markdown;
 mod stdio_mcp;
@@ -454,28 +456,34 @@ async fn analyze_url(app: tauri::AppHandle, url: String) -> Result<analysis::Ana
     let settings = get_ai_settings(app.clone())?;
     let key = read_key(&app)?;
     if key.is_empty() {
-        let source = analysis::fetch_source(&url).await?;
+        let mut source = analysis::fetch_source(&app, &url, false).await?;
+        let summary = source.page_intro();
+        let warning = if source.content_type.is_link_only() {
+            source.body.clear();
+            "未配置 AI，可手工补充简介和标签。"
+        } else {
+            "未配置 AI，已使用本地转换；可手工填写摘要和标签。"
+        };
         return Ok(analysis::Analysis {
             title: source.title,
-            summary: String::new(),
+            summary,
             tags: vec![],
             body: source.body,
-            content_type: content_kind::detect(&url),
-            warning: Some(format!(
-                "{}未配置 AI，已使用本地转换；可手工填写摘要和标签。",
-                source.warning.unwrap_or_default()
-            )),
+            content_type: source.content_type,
+            warning: Some(format!("{}{warning}", source.warning.unwrap_or_default())),
             images: source.images,
             source_incomplete: source.incomplete,
         });
     }
     let available_tags = list_desktop_tags_in_db(&database(&app)?)?;
     let mut result = analysis::analyze(
+        &app,
         &url,
         &settings.api_url,
         &settings.model,
         &key,
         &available_tags,
+        false,
     )
     .await?;
     // AI 请求期间标签可能被删除；返回前再按当前标签库校验。
@@ -721,6 +729,8 @@ struct SaveItem {
     images: Option<Vec<assets::LocalImage>>,
     #[serde(default)]
     source_incomplete: Option<bool>,
+    #[serde(default)]
+    content_type: Option<content_kind::ContentKind>,
 }
 
 fn validate_item_metadata(title: &str, summary: &str) -> Result<(), String> {
@@ -779,7 +789,10 @@ fn save_item_in_db_with_options(
     validate_item_metadata(title, &item.summary)?;
     let tags = analysis::normalize_manual_tags(item.tags)?;
     let tags = serde_json::to_string(&tags).map_err(|e| e.to_string())?;
-    let body = item.body.unwrap_or_default();
+    let analyzed_kind = item.content_type.filter(|kind| *kind != content_kind::ContentKind::Note);
+    let content_type = analyzed_kind.unwrap_or_else(|| content_kind::detect(parsed.as_str()));
+    let link_only = content_type.is_link_only();
+    let body = if link_only { String::new() } else { item.body.unwrap_or_default() };
     if body.len() > 2 * 1024 * 1024 {
         return Err("正文过长".into());
     }
@@ -788,7 +801,7 @@ fn save_item_in_db_with_options(
         return Err("内容提示过长".into());
     }
     let source_incomplete = item.source_incomplete.unwrap_or(!source_note.is_empty());
-    let images = item.images.unwrap_or_default();
+    let images = if link_only { vec![] } else { item.images.unwrap_or_default() };
     if images.len() > 24 {
         return Err("图片数量超过限制".into());
     }
@@ -820,11 +833,11 @@ fn save_item_in_db_with_options(
     if only_new && old_body.is_some() {
         return Ok(false);
     }
-    let replace_source =
-        !body.is_empty() && (!source_incomplete || old_body.as_deref().unwrap_or("").is_empty());
+    let replace_source = analyzed_kind.is_some_and(|kind| kind.is_link_only())
+        || (!body.is_empty() && (!source_incomplete || old_body.as_deref().unwrap_or("").is_empty()));
     tx.execute(
-        "INSERT INTO items (url, title, summary, tags, body, source_note, content_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?8) ON CONFLICT(url) DO UPDATE SET title=excluded.title, summary=excluded.summary, tags=excluded.tags, content_type=excluded.content_type, body=CASE WHEN excluded.body = '' OR (?7 AND items.body <> '') THEN items.body ELSE excluded.body END, source_note=CASE WHEN excluded.body = '' OR (?7 AND items.body <> '') THEN items.source_note ELSE excluded.source_note END",
-        params![parsed.as_str(), title, item.summary.trim(), tags, body, source_note, source_incomplete, content_kind::detect(parsed.as_str()).as_str()],
+        "INSERT INTO items (url, title, summary, tags, body, source_note, content_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(url) DO UPDATE SET title=excluded.title, summary=excluded.summary, tags=excluded.tags, content_type=CASE WHEN ?8 THEN excluded.content_type ELSE items.content_type END, body=CASE WHEN ?8 THEN excluded.body ELSE items.body END, source_note=CASE WHEN ?8 THEN excluded.source_note ELSE items.source_note END",
+        params![parsed.as_str(), title, item.summary.trim(), tags, body, source_note, content_type.as_str(), replace_source],
     ).map_err(|e| e.to_string())?;
     if replace_source {
         let id: i64 = tx
@@ -1016,14 +1029,15 @@ struct ReaderItem {
     summary: String,
     body: String,
     source_note: String,
+    content_type: content_kind::ContentKind,
     images: Vec<assets::LocalImage>,
 }
 
 #[tauri::command]
 fn get_reader_item_in_db(conn: &Connection, id: i64) -> Result<ReaderItem, String> {
-    let (url, title, summary, body, source_note): (String, String, String, String, String) = conn
+    let (url, title, summary, body, source_note, kind): (String, String, String, String, String, String) = conn
         .query_row(
-            "SELECT coalesce(url, ''), title, summary, body, source_note FROM items WHERE id = ?1",
+            "SELECT coalesce(url, ''), title, summary, body, source_note, content_type FROM items WHERE id = ?1",
             [id],
             |row| {
                 Ok((
@@ -1032,6 +1046,7 @@ fn get_reader_item_in_db(conn: &Connection, id: i64) -> Result<ReaderItem, Strin
                     row.get(2)?,
                     row.get(3)?,
                     row.get(4)?,
+                    row.get(5)?,
                 ))
             },
         )
@@ -1053,6 +1068,7 @@ fn get_reader_item_in_db(conn: &Connection, id: i64) -> Result<ReaderItem, Strin
         .map_err(|e| e.to_string())?;
     Ok(ReaderItem {
         id,
+        content_type: content_kind::ContentKind::from_stored(&kind, &url),
         url,
         title,
         summary,
@@ -1120,32 +1136,78 @@ async fn fetch_reader_content(
     if existing.url.is_empty() {
         return Err("手写文章没有原网页，不能重新获取。".into());
     }
-    if !existing.body.trim().is_empty() && !force.unwrap_or(false) {
+    if (!existing.body.trim().is_empty() || existing.content_type.is_link_only()) && !force.unwrap_or(false) {
         return Ok(existing);
     }
     let key = read_key(&app)?;
-    let source = if !key.is_empty()
-        && content_kind::detect(&existing.url) == content_kind::ContentKind::Article
-    {
+    let browser = existing.content_type == content_kind::ContentKind::Article;
+    let (source, summary) = if !key.is_empty() {
         let settings = get_ai_settings(app.clone())?;
-        let result =
-            analysis::analyze(&existing.url, &settings.api_url, &settings.model, &key, &[]).await?;
-        analysis::Source {
-            title: result.title,
-            body: result.body,
-            warning: result.warning,
-            images: result.images,
-            incomplete: result.source_incomplete,
-        }
+        let result = analysis::analyze(
+            &app,
+            &existing.url,
+            &settings.api_url,
+            &settings.model,
+            &key,
+            &[],
+            browser,
+        )
+        .await?;
+        (
+            analysis::Source {
+                title: result.title,
+                body: result.body,
+                content_type: result.content_type,
+                warning: result.warning,
+                images: result.images,
+                incomplete: result.source_incomplete,
+            },
+            Some(result.summary),
+        )
     } else {
-        analysis::fetch_source(&existing.url).await?
+        let mut source = analysis::fetch_source(&app, &existing.url, browser).await?;
+        let summary = existing.summary.trim().is_empty().then(|| source.page_intro());
+        let note = if summary.as_ref().is_some_and(|value| !value.is_empty()) {
+            "未配置 AI，已使用网页提供的信息作为简介。"
+        } else {
+            "未配置 AI，已保留原简介。"
+        };
+        source.warning = Some(format!(
+            "{}{note}", source.warning.unwrap_or_default()
+        ));
+        (source, summary)
     };
-    if source.body.trim().is_empty() {
+    replace_reader_source_in_db(&mut database(&app)?, &existing, source, summary.as_deref())
+}
+
+fn replace_reader_source_in_db(
+    conn: &mut Connection,
+    existing: &ReaderItem,
+    mut source: analysis::Source,
+    summary: Option<&str>,
+) -> Result<ReaderItem, String> {
+    let summary = summary.map(str::trim).filter(|value| !value.is_empty());
+    let link_only = source.content_type.is_link_only();
+    if link_only {
+        source.body.clear();
+        source.images.clear();
+    }
+    if source.body.trim().is_empty() && (!link_only || (source.incomplete && summary.is_none())) {
+        if let Some(summary) = summary
+            .map(str::trim)
+            .filter(|value| source.incomplete && !value.is_empty())
+        {
+            conn.execute(
+                "UPDATE items SET summary = ?1, source_note = ?2 WHERE id = ?3 AND url = ?4 AND body = ?5 AND summary = ?6 AND content_type IN ('', ?7)",
+                params![summary, source.warning.unwrap_or_default(), existing.id, existing.url, existing.body, existing.summary, existing.content_type.as_str()],
+            ).map_err(|e| e.to_string())?;
+            return get_reader_item_in_db(conn, existing.id);
+        }
         return Err(source
             .warning
             .unwrap_or_else(|| "没有可读取的原始内容，请打开原网页。".into()));
     }
-    if source.incomplete && !existing.body.trim().is_empty() {
+    if !link_only && source.incomplete && !existing.body.trim().is_empty() {
         return Err(format!(
             "新内容不完整，已保留原有正文和图片：{}",
             source.warning.unwrap_or_default()
@@ -1162,25 +1224,31 @@ async fn fetch_reader_content(
             ))
         })
         .collect::<Result<_, String>>()?;
-    let mut conn = database(&app)?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    // Empty AI results indicate failure, so keep the previous introduction.
+    // A concurrently edited introduction also takes precedence over this fetch.
     let changed = tx
         .execute(
-            "UPDATE items SET body = ?1, source_note = ?2 WHERE id = ?3 AND url = ?4 AND body = ?5",
+            "UPDATE items SET body = ?1, source_note = ?2, title = CASE WHEN title = url OR title = substr(url, 1, 500) OR title = '' THEN ?6 ELSE title END, summary = CASE WHEN summary = ?8 THEN coalesce(?7, summary) ELSE summary END, content_type = ?9 WHERE id = ?3 AND url = ?4 AND body = ?5 AND content_type IN ('', ?10)",
             params![
                 source.body,
                 source.warning.unwrap_or_default(),
-                id,
+                existing.id,
                 existing.url,
-                existing.body
+                existing.body,
+                source.title,
+                summary,
+                existing.summary,
+                source.content_type.as_str(),
+                existing.content_type.as_str()
             ],
         )
         .map_err(|e| e.to_string())?;
     if changed > 0 {
-        replace_images(&tx, id, &decoded)?;
+        replace_images(&tx, existing.id, &decoded)?;
     }
     tx.commit().map_err(|e| e.to_string())?;
-    get_reader_item_in_db(&database(&app)?, id)
+    get_reader_item_in_db(conn, existing.id)
 }
 
 #[tauri::command]
@@ -1355,42 +1423,15 @@ async fn export_backup(
 }
 
 #[tauri::command]
-fn export_markdown(app: tauri::AppHandle, id: i64) -> Result<String, String> {
+async fn export_markdown(app: tauri::AppHandle, id: i64) -> Result<Option<String>, String> {
     let item = get_reader_item_in_db(&database(&app)?, id)?;
-    let dir = data_dir(&app)?.join("exports");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let safe_title: String = item
-        .title
-        .chars()
-        .map(|c| {
-            if c.is_control() || "<>:\"/\\|?*".contains(c) {
-                '_'
-            } else {
-                c
-            }
-        })
-        .take(100)
-        .collect();
-    let path = dir.join(format!(
-        "{}-{}.md",
-        safe_title.trim().trim_end_matches('.'),
-        id
-    ));
-    let mut body = item.body;
-    for image in item.images {
-        body = body.replace(
-            &image.source,
-            &format!("data:{};base64,{}", image.mime, image.data),
-        );
-    }
-    let source = if item.url.is_empty() {
-        String::new()
-    } else {
-        format!("\n来源：{}\n", item.url)
-    };
-    std::fs::write(&path, format!("# {}\n{}\n{}\n", item.title, source, body))
-        .map_err(|e| format!("导出失败：{e}"))?;
-    Ok(path.to_string_lossy().into_owned())
+    export::markdown(item).await
+}
+
+#[tauri::command]
+async fn export_pdf(app: tauri::AppHandle, id: i64) -> Result<Option<String>, String> {
+    let item = get_reader_item_in_db(&database(&app)?, id)?;
+    export::pdf(&app, item).await
 }
 
 fn main() {
@@ -1417,6 +1458,7 @@ fn main() {
             create_backup,
             export_backup,
             export_markdown,
+            export_pdf,
             list_items,
             save_item,
             create_note_article,
@@ -1450,6 +1492,146 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn refetch_replaces_truncated_url_titles_and_preserves_edits() {
+        use super::*;
+        let mut conn = Connection::open_in_memory().unwrap();
+        initialize_database(&conn).unwrap();
+        let url = format!(
+            "https://mp.weixin.qq.com/s?__biz=test&key={}",
+            "a".repeat(600)
+        );
+        conn.execute(
+            "INSERT INTO items(id,url,title,body,liked) VALUES(1,?1,?2,'旧正文',1)",
+            params![url, url.chars().take(500).collect::<String>()],
+        )
+        .unwrap();
+        let source = || analysis::Source {
+            content_type: content_kind::ContentKind::Article,
+            title: "真实文章标题".into(),
+            body: "重新获取的正文".into(),
+            warning: None,
+            images: vec![],
+            incomplete: false,
+        };
+        let existing = get_reader_item_in_db(&conn, 1).unwrap();
+        let result = replace_reader_source_in_db(&mut conn, &existing, source(), None).unwrap();
+        assert_eq!(result.title, "真实文章标题");
+        assert_eq!(result.body, "重新获取的正文");
+        assert_eq!(
+            conn.query_row("SELECT liked FROM items WHERE id=1", [], |r| r
+                .get::<_, bool>(0))
+                .unwrap(),
+            true
+        );
+        conn.execute("UPDATE items SET title='自定义标题' WHERE id=1", [])
+            .unwrap();
+        let existing = get_reader_item_in_db(&conn, 1).unwrap();
+        let result = replace_reader_source_in_db(&mut conn, &existing, source(), None).unwrap();
+        assert_eq!(result.title, "自定义标题");
+        conn.execute("UPDATE items SET body='并发编辑的正文' WHERE id=1", [])
+            .unwrap();
+        let result = replace_reader_source_in_db(&mut conn, &existing, source(), None).unwrap();
+        assert_eq!(result.body, "并发编辑的正文");
+        let mut incomplete = source();
+        incomplete.incomplete = true;
+        assert!(replace_reader_source_in_db(&mut conn, &result, incomplete, None).is_err());
+        assert_eq!(
+            get_reader_item_in_db(&conn, 1).unwrap().body,
+            "并发编辑的正文"
+        );
+    }
+
+    #[test]
+    fn blocked_refetch_updates_only_summary_and_preserves_concurrent_edits() {
+        use super::*;
+        let mut conn = Connection::open_in_memory().unwrap();
+        initialize_database(&conn).unwrap();
+        conn.execute("INSERT INTO items(id,url,title,body,summary,tags) VALUES(1,'https://example.com/article','文章','原正文','原简介','[\"原标签\"]')", []).unwrap();
+        let source = || analysis::Source {
+            content_type: content_kind::ContentKind::Article,
+            title: "https://example.com/article".into(),
+            body: String::new(),
+            warning: Some("网页访问受限；未获取原文，已改为直接向 AI 询问链接用途。".into()),
+            images: vec![],
+            incomplete: true,
+        };
+        let existing = get_reader_item_in_db(&conn, 1).unwrap();
+        let result =
+            replace_reader_source_in_db(&mut conn, &existing, source(), Some("链接用途总结"))
+                .unwrap();
+        assert_eq!(result.summary, "链接用途总结");
+        assert_eq!(result.body, "原正文");
+        assert_eq!(result.title, "文章");
+        assert_eq!(
+            conn.query_row("SELECT tags FROM items WHERE id=1", [], |row| row
+                .get::<_, String>(0))
+                .unwrap(),
+            "[\"原标签\"]"
+        );
+        conn.execute("UPDATE items SET summary='手工修改' WHERE id=1", [])
+            .unwrap();
+        let result =
+            replace_reader_source_in_db(&mut conn, &existing, source(), Some("过时总结")).unwrap();
+        assert_eq!(result.summary, "手工修改");
+        assert_eq!(result.body, "原正文");
+        assert!(replace_reader_source_in_db(&mut conn, &result, source(), Some(" ")).is_err());
+    }
+
+    #[test]
+    fn refetch_updates_summary_without_erasing_it_on_failure_or_concurrent_edit() {
+        use super::*;
+        let mut conn = Connection::open_in_memory().unwrap();
+        initialize_database(&conn).unwrap();
+        conn.execute("INSERT INTO items(id,url,title,body,summary,tags) VALUES(1,'https://example.com/article','文章','旧正文','旧简介','[\"原标签\"]')", []).unwrap();
+        let source = |body: &str| analysis::Source {
+            content_type: content_kind::ContentKind::Article,
+            title: "文章".into(),
+            body: body.into(),
+            warning: None,
+            images: vec![],
+            incomplete: false,
+        };
+        let existing = get_reader_item_in_db(&conn, 1).unwrap();
+        let result =
+            replace_reader_source_in_db(&mut conn, &existing, source("新正文"), Some(" 新简介 "))
+                .unwrap();
+        assert_eq!(
+            (result.body.as_str(), result.summary.as_str()),
+            ("新正文", "新简介")
+        );
+        assert_eq!(
+            conn.query_row("SELECT tags FROM items WHERE id=1", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "[\"原标签\"]"
+        );
+        for summary in [None, Some(""), Some("   ")] {
+            let existing = get_reader_item_in_db(&conn, 1).unwrap();
+            let result = replace_reader_source_in_db(
+                &mut conn,
+                &existing,
+                source("无 AI 或 AI 失败时获取的正文"),
+                summary,
+            )
+            .unwrap();
+            assert_eq!(result.summary, "新简介");
+        }
+        let existing = get_reader_item_in_db(&conn, 1).unwrap();
+        assert!(
+            replace_reader_source_in_db(&mut conn, &existing, source(""), Some("不应写入"))
+                .is_err()
+        );
+        assert_eq!(get_reader_item_in_db(&conn, 1).unwrap().summary, "新简介");
+        conn.execute("UPDATE items SET summary='并发修改的简介' WHERE id=1", [])
+            .unwrap();
+        let result =
+            replace_reader_source_in_db(&mut conn, &existing, source("最新正文"), Some("过时简介"))
+                .unwrap();
+        assert_eq!(result.summary, "并发修改的简介");
+        assert_eq!(result.body, "最新正文");
+    }
+
     #[test]
     fn detects_changes_from_another_database_connection() {
         let path = std::env::temp_dir().join(format!(
@@ -1590,6 +1772,7 @@ mod tests {
             source_note: None,
             images: None,
             source_incomplete: Some(false),
+            content_type: None,
         };
         assert!(!save_item_in_db_with_options(&conn, incoming, true).unwrap());
         let row: (String, String, String, String, bool, bool) = conn
@@ -1926,6 +2109,7 @@ mod tests {
                     source_note: None,
                     images: None,
                     source_incomplete: None,
+                    content_type: None,
                 },
             )
             .unwrap();
@@ -1948,6 +2132,7 @@ mod tests {
                 source_note: Some("未获取到 README".into()),
                 images: None,
                 source_incomplete: None,
+                content_type: None,
             },
         )
         .unwrap();
@@ -1982,6 +2167,7 @@ mod tests {
             source_note: note.map(str::to_string),
             images: None,
             source_incomplete: None,
+            content_type: None,
         };
         save_item_in_db(&conn, item("公开简介", Some("README 不可用"))).unwrap();
         let saved: (String, String) = conn
@@ -2075,6 +2261,7 @@ mod tests {
                 source_note: None,
                 images: None,
                 source_incomplete: None,
+                content_type: None,
             },
         )
         .unwrap();
@@ -2102,6 +2289,7 @@ mod tests {
             source_note: note.map(str::to_string),
             images: Some(images),
             source_incomplete: None,
+            content_type: None,
         };
         save_item_in_db(&conn, item("![图](pic.png)", None, vec![image.clone()])).unwrap();
         let saved = get_reader_item_in_db(&conn, 1).unwrap();
