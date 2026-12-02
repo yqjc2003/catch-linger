@@ -121,6 +121,18 @@ const tagToggle = document.querySelector('#toggle-tags');
 const tagFilters = document.querySelector('#tag-filters');
 const tagSortMenu = document.querySelector('#tag-sort-menu');
 const librarySettingsMenu = document.querySelector('#library-settings-menu');
+const tagSortPanel = tagSortMenu.querySelector('.tag-sort-panel');
+function positionTagSortPanel() {
+  if (!tagSortMenu.open) return;
+  const anchor = tagSortMenu.querySelector('summary').getBoundingClientRect();
+  const margin = 8;
+  const panel = tagSortPanel.getBoundingClientRect();
+  tagSortPanel.style.left = Math.max(margin, Math.min(anchor.right + 6, window.innerWidth - panel.width - margin)) + 'px';
+  tagSortPanel.style.top = Math.max(margin, Math.min(anchor.top, window.innerHeight - panel.height - margin)) + 'px';
+}
+tagSortMenu.addEventListener('toggle', positionTagSortPanel);
+window.addEventListener('resize', positionTagSortPanel);
+document.querySelector('.sidebar').addEventListener('scroll', positionTagSortPanel);
 let tagSort = 'name';
 try { tagSort = localStorage.getItem('tag-sort') || 'name'; } catch { /* 排序偏好不可用时按名称排序 */ }
 if (!['name', 'oldest', 'newest', 'count', 'recent'].includes(tagSort)) tagSort = 'name';
