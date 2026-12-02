@@ -11,6 +11,11 @@ pub struct Page {
     pub metadata: String,
 }
 
+pub enum Capture {
+    Page(Page),
+    Deleted,
+}
+
 struct CaptureWindow(tauri::WebviewWindow);
 impl Drop for CaptureWindow {
     fn drop(&mut self) {
@@ -24,7 +29,7 @@ pub async fn capture(
     app: &tauri::AppHandle,
     raw_url: &str,
     stop_on_protection: bool,
-) -> Result<Page, String> {
+) -> Result<Capture, String> {
     let url = url::Url::parse(raw_url).map_err(|_| "网址无效")?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err("浏览器仅支持 HTTP 或 HTTPS 网址".into());
@@ -82,6 +87,9 @@ pub async fn capture(
             return Err(error.into());
         }
         let state = value["state"].as_str().unwrap_or("extracting");
+        if state == "deleted" {
+            return Ok(Capture::Deleted);
+        }
         if state == "verification" {
             if stop_on_protection {
                 return Err("网页访问受限：浏览器页面需要登录或安全验证".into());
@@ -118,7 +126,7 @@ pub async fn capture(
         if page.html.len() > 2 * 1024 * 1024 {
             return Err("浏览器正文超过 2 MB".into());
         }
-        let fingerprint = format!("{}\n{}\n{}", page.url, page.title, page.text);
+        let fingerprint = format!("{}\n{}\n{}", page.url, page.title, page.html);
         if fingerprint == previous {
             stable += 1;
         } else {
@@ -128,7 +136,7 @@ pub async fn capture(
         // Wait for three matching snapshots, rather than collecting the app shell
         // immediately when the first load event fires.
         if stable >= 2 && started.elapsed() >= Duration::from_secs(5) {
-            return Ok(page);
+            return Ok(Capture::Page(page));
         }
     }
 }

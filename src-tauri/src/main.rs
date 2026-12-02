@@ -457,6 +457,9 @@ async fn analyze_url(app: tauri::AppHandle, url: String) -> Result<analysis::Ana
     let key = read_key(&app)?;
     if key.is_empty() {
         let mut source = analysis::fetch_source(&app, &url, false).await?;
+        if source.deleted {
+            return Ok(analysis::Analysis::deleted());
+        }
         let summary = source.page_intro();
         let warning = if source.content_type.is_link_only() {
             source.body.clear();
@@ -465,6 +468,7 @@ async fn analyze_url(app: tauri::AppHandle, url: String) -> Result<analysis::Ana
             "未配置 AI，已使用本地转换；可手工填写摘要和标签。"
         };
         return Ok(analysis::Analysis {
+            deleted: false,
             title: source.title,
             summary,
             tags: vec![],
@@ -935,6 +939,79 @@ fn create_custom_tag(app: tauri::AppHandle, name: String) -> Result<(), String> 
     create_custom_tag_in_db(&database(&app)?, &name)
 }
 
+fn rename_desktop_tag_in_db(
+    conn: &mut Connection,
+    old_name: &str,
+    new_name: &str,
+) -> Result<(), String> {
+    if old_name.trim().is_empty() {
+        return Err("标签不能为空".into());
+    }
+    let normalized = analysis::normalize_manual_tags(vec![new_name.to_string()])?;
+    let new_name = normalized.first().ok_or("标签不能为空")?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let rows = {
+        let mut stmt = tx
+            .prepare("SELECT id, tags FROM items WHERE json_valid(tags)")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?
+    };
+    for (id, raw_tags) in rows {
+        let Ok(serde_json::Value::Array(mut tags)) =
+            serde_json::from_str::<serde_json::Value>(&raw_tags)
+        else {
+            continue;
+        };
+        let mut renamed = false;
+        let mut seen = std::collections::HashSet::new();
+        tags.retain_mut(|tag| {
+            if tag
+                .as_str()
+                .is_some_and(|value| value.eq_ignore_ascii_case(old_name))
+            {
+                *tag = serde_json::Value::String(new_name.clone());
+                renamed = true;
+            }
+            tag.as_str()
+                .is_some_and(|value| seen.insert(value.to_lowercase()))
+        });
+        if renamed {
+            let new_tags = serde_json::to_string(&tags).map_err(|e| e.to_string())?;
+            tx.execute(
+                "UPDATE items SET tags = ?1 WHERE id = ?2",
+                params![new_tags, id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    tx.execute(
+        "DELETE FROM custom_tags WHERE name = ?1 COLLATE NOCASE",
+        [old_name],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO custom_tags (name) VALUES (?1) ON CONFLICT(name) DO NOTHING",
+        [new_name],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn rename_desktop_tag(
+    app: tauri::AppHandle,
+    old_name: String,
+    new_name: String,
+) -> Result<(), String> {
+    rename_desktop_tag_in_db(&mut database(&app)?, &old_name, &new_name)
+}
+
 fn delete_desktop_tag_in_db(conn: &mut Connection, name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err("标签不能为空".into());
@@ -1168,6 +1245,7 @@ async fn fetch_reader_content(
         .await?;
         (
             analysis::Source {
+                deleted: result.deleted,
                 title: result.title,
                 body: result.body,
                 content_type: result.content_type,
@@ -1198,6 +1276,14 @@ fn replace_reader_source_in_db(
     mut source: analysis::Source,
     summary: Option<&str>,
 ) -> Result<ReaderItem, String> {
+    if source.deleted {
+        conn.execute(
+            "UPDATE items SET title = ?1, summary = ?1 WHERE id = ?2 AND url = ?3",
+            params![analysis::DELETED_ARTICLE, existing.id, existing.url],
+        )
+        .map_err(|error| error.to_string())?;
+        return get_reader_item_in_db(conn, existing.id);
+    }
     let summary = summary.map(str::trim).filter(|value| !value.is_empty());
     let link_only = source.content_type.is_link_only();
     if link_only {
@@ -1494,6 +1580,7 @@ fn main() {
             add_reader_note,
             delete_reader_note,
             create_custom_tag,
+            rename_desktop_tag,
             delete_desktop_tag,
             list_desktop_tags,
             set_item_tags
@@ -1519,6 +1606,7 @@ mod tests {
         )
         .unwrap();
         let source = || analysis::Source {
+            deleted: false,
             content_type: content_kind::ContentKind::Article,
             title: "真实文章标题".into(),
             body: "重新获取的正文".into(),
@@ -1561,6 +1649,7 @@ mod tests {
         initialize_database(&conn).unwrap();
         conn.execute("INSERT INTO items(id,url,title,body,summary,tags) VALUES(1,'https://example.com/article','文章','原正文','原简介','[\"原标签\"]')", []).unwrap();
         let source = || analysis::Source {
+            deleted: false,
             content_type: content_kind::ContentKind::Article,
             title: "https://example.com/article".into(),
             body: String::new(),
@@ -1591,6 +1680,23 @@ mod tests {
     }
 
     #[test]
+    fn refetching_a_deleted_wechat_article_updates_only_title_and_summary() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        initialize_database(&conn).unwrap();
+        conn.execute("INSERT INTO items(id,url,title,body,summary,tags,content_type) VALUES(1,'https://mp.weixin.qq.com/s?mid=1','原标题','原正文','原简介','[\"微信\"]','article')", []).unwrap();
+        conn.execute("INSERT INTO item_images (item_id, source, mime, data) VALUES (1, 'image.png', 'image/png', x'1234')", []).unwrap();
+        let existing = get_reader_item_in_db(&conn, 1).unwrap();
+        let result =
+            replace_reader_source_in_db(&mut conn, &existing, analysis::Source::deleted(), None)
+                .unwrap();
+        assert_eq!(result.title, "文章已被删除");
+        assert_eq!(result.summary, "文章已被删除");
+        assert_eq!(result.body, "原正文");
+        assert_eq!(result.images.len(), 1);
+        assert_eq!(search_items(&conn, "微信").unwrap()[0].tags, vec!["微信"]);
+    }
+
+    #[test]
     fn refetch_reclassifies_a_legacy_portal_and_preserves_manual_summary_edits() {
         use super::*;
         let mut conn = Connection::open_in_memory().unwrap();
@@ -1600,6 +1706,7 @@ mod tests {
         conn.execute("UPDATE items SET summary='手工简介' WHERE id=1", [])
             .unwrap();
         let source = analysis::Source {
+            deleted: false,
             title: "资源站".into(),
             body: "用于总结的网页信息".into(),
             content_type: content_kind::ContentKind::Website,
@@ -1623,6 +1730,7 @@ mod tests {
         initialize_database(&conn).unwrap();
         conn.execute("INSERT INTO items(id,url,title,body,summary,tags) VALUES(1,'https://example.com/article','文章','旧正文','旧简介','[\"原标签\"]')", []).unwrap();
         let source = |body: &str| analysis::Source {
+            deleted: false,
             content_type: content_kind::ContentKind::Article,
             title: "文章".into(),
             body: body.into(),

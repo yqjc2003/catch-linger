@@ -186,7 +186,7 @@
       same "printed page" as the copyright notice for easier
       identification within third-party archives.
 
-   Copyright [yyyy] [name of copyright owner]
+   Copyright 2026 yqjc2003
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -199,3 +199,12 @@
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+Third-party source reference
+
+The article extraction implementation references source code from code-box
+by 027xiguapi: https://github.com/027xiguapi/code-box
+The upstream repository provides its license in COPYING (GNU General Public
+License, version 3): https://github.com/027xiguapi/code-box/blob/main/COPYING
+This notice identifies the source reference; it does not change the license
+terms of either project.

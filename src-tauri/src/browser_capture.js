@@ -6,10 +6,15 @@
       return nodes.length === 1 ? nodes[0] : null;
     };
     const wechatArticle = document.querySelector('#js_content');
-    const root = wechatArticle || single('[itemprop="articleBody"], .article-content, .post-content, .entry-content') ||
+    const root = wechatArticle || single('#content_views, #cnblogs_post_body, #read-article-holder, .Post-RichTextContainer, .yuque-doc-content, .ne-viewer-body') || single('[itemprop="articleBody"], .article-content, .post-content, .entry-content') ||
       (document.querySelectorAll('article').length === 1 && document.querySelector('article')) ||
       single('main, [role="main"]') || document.body;
     if (!root) return null;
+    const deletedNotice = (value) => /^该内容已被发布者删除[。.]?$/.test((value || '').replace(/\s/g, ''));
+    if (location.hostname === 'mp.weixin.qq.com' && !wechatArticle?.textContent.trim() &&
+      (deletedNotice(document.body?.innerText) || [...document.querySelectorAll('.weui-msg__title, .weui-msg__desc, .msg_title')].some(node => deletedNotice(node.innerText)))) {
+      return { state: 'deleted' };
+    }
     // The full WeChat article can remain visibility:hidden while unrelated
     // resources load. Its DOM text is already available for conversion.
     const text = ((wechatArticle ? root.textContent : root.innerText) || '').trim();
@@ -26,7 +31,7 @@
     const clone = root.cloneNode(true);
     clone.querySelectorAll('script,style,noscript,template,iframe,object,embed,form,input,button,nav,[hidden],[aria-hidden="true"]').forEach(el => el.remove());
     clone.querySelectorAll('a[href],img').forEach(el => {
-      for (const attr of el.tagName === 'IMG' ? ['src', 'data-src', 'data-original'] : ['href']) {
+      for (const attr of el.tagName === 'IMG' ? ['src', 'data-src', 'data-original', 'data-echo', 'data-lazy-src', 'data-actualsrc', '_src'] : ['href']) {
         const value = el.getAttribute(attr);
         if (value) { try { el.setAttribute(attr, new URL(value, document.baseURI).href); } catch { el.removeAttribute(attr); } }
       }

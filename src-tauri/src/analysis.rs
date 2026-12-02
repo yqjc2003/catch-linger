@@ -5,8 +5,11 @@ use serde_json::json;
 use std::time::Duration;
 use url::Url;
 
+pub const DELETED_ARTICLE: &str = "文章已被删除";
+
 #[derive(Serialize)]
 pub struct Analysis {
+    pub deleted: bool,
     pub title: String,
     pub summary: String,
     pub tags: Vec<String>,
@@ -15,6 +18,22 @@ pub struct Analysis {
     pub warning: Option<String>,
     pub images: Vec<crate::assets::LocalImage>,
     pub source_incomplete: bool,
+}
+
+impl Analysis {
+    pub fn deleted() -> Self {
+        Self {
+            deleted: true,
+            title: DELETED_ARTICLE.into(),
+            summary: DELETED_ARTICLE.into(),
+            tags: vec![],
+            body: String::new(),
+            content_type: ContentKind::Article,
+            warning: None,
+            images: vec![],
+            source_incomplete: false,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -120,6 +139,7 @@ fn extract_page(html: &str) -> Result<(String, String), String> {
 fn article_root(document: &Html) -> Option<scraper::ElementRef<'_>> {
     for selector in [
         "#js_content",
+        "#content_views, #cnblogs_post_body, #read-article-holder, .Post-RichTextContainer, .yuque-doc-content, .ne-viewer-body",
         "[itemprop='articleBody'], .article-content, .post-content, .entry-content",
         "article:only-of-type",
         "main, [role=main]",
@@ -190,12 +210,22 @@ fn page_kind(document: &Html, url: &str) -> ContentKind {
     else {
         return ContentKind::Website;
     };
-    let article_container = root.value().name() == "article"
+    let article_container = matches!(
+        root.value().attr("id"),
+        Some("content_views" | "cnblogs_post_body" | "read-article-holder")
+    ) || root.value().name() == "article"
         || root.value().attr("itemprop") == Some("articleBody")
-        || root
-            .value()
-            .classes()
-            .any(|class| matches!(class, "article-content" | "post-content" | "entry-content"));
+        || root.value().classes().any(|class| {
+            matches!(
+                class,
+                "article-content"
+                    | "post-content"
+                    | "entry-content"
+                    | "Post-RichTextContainer"
+                    | "yuque-doc-content"
+                    | "ne-viewer-body"
+            )
+        });
     let paragraph_selector = select("p");
     let paragraph_lengths = root.select(&paragraph_selector).map(|p| {
         p.text()
@@ -333,7 +363,6 @@ async fn fetch_html_with_url(
         bytes.extend_from_slice(&chunk);
     }
     let html = String::from_utf8_lossy(&bytes).into_owned();
-    reject_protection_page(&html)?;
     Ok((html, final_url))
 }
 
@@ -384,6 +413,7 @@ fn is_protection_error(error: &str) -> bool {
 
 fn url_only_source(raw_url: &str, error: &str) -> Source {
     Source {
+        deleted: false,
         title: raw_url.trim().chars().take(500).collect(),
         body: String::new(),
         content_type: content_kind::detect(raw_url),
@@ -396,10 +426,13 @@ fn url_only_source(raw_url: &str, error: &str) -> Source {
 }
 
 async fn fetch_html(raw_url: &str, allow_partial: bool) -> Result<String, String> {
-    Ok(fetch_html_with_url(raw_url, allow_partial).await?.0)
+    let (html, _) = fetch_html_with_url(raw_url, allow_partial).await?;
+    reject_protection_page(&html)?;
+    Ok(html)
 }
 
 pub struct Source {
+    pub deleted: bool,
     pub title: String,
     pub body: String,
     pub content_type: ContentKind,
@@ -409,6 +442,18 @@ pub struct Source {
 }
 
 impl Source {
+    pub fn deleted() -> Self {
+        Self {
+            deleted: true,
+            title: DELETED_ARTICLE.into(),
+            body: String::new(),
+            content_type: ContentKind::Article,
+            warning: None,
+            images: vec![],
+            incomplete: false,
+        }
+    }
+
     pub fn page_intro(&self) -> String {
         if self.content_type.is_link_only() {
             self.body.trim().chars().take(2000).collect()
@@ -497,6 +542,7 @@ async fn fetch_github_source(target: GithubTarget) -> Result<Source, String> {
             let project: serde_json::Value =
                 serde_json::from_str(&response).map_err(|_| "GitHub 仓库资料格式无效")?;
             Ok(Source {
+                deleted: false,
                 title: format!("{owner}/{repo}"),
                 body: project["description"]
                     .as_str()
@@ -516,6 +562,7 @@ async fn fetch_github_source(target: GithubTarget) -> Result<Source, String> {
             let profile: serde_json::Value =
                 serde_json::from_str(&response).map_err(|_| "GitHub 用户资料格式无效")?;
             Ok(Source {
+                deleted: false,
                 title: format!("{owner} · GitHub"),
                 body: profile_text(&profile),
                 content_type: ContentKind::Profile,
@@ -564,6 +611,7 @@ async fn fetch_gitlab_source(project: &str) -> Result<Source, String> {
     let project_info: serde_json::Value =
         serde_json::from_str(&response).map_err(|_| "GitLab 项目资料格式无效")?;
     Ok(Source {
+        deleted: false,
         title: project.to_string(),
         body: project_info["description"]
             .as_str()
@@ -600,7 +648,8 @@ async fn fetch_source_with_fallback(
         }
     }
     let page = match crate::browser_capture::capture(app, raw_url, summarize_blocked_url).await {
-        Ok(page) => page,
+        Ok(crate::browser_capture::Capture::Page(page)) => page,
+        Ok(crate::browser_capture::Capture::Deleted) => return Ok(Source::deleted()),
         Err(error) if summarize_blocked_url && is_protection_error(&error) => {
             return Ok(url_only_source(raw_url, &error));
         }
@@ -630,12 +679,51 @@ async fn archive_article_images(source: &mut Source, url: &str) {
     }
 }
 
+fn is_deleted_wechat_article(document: &Html, url: &str) -> bool {
+    if !Url::parse(url).is_ok_and(|url| url.host_str() == Some("mp.weixin.qq.com")) {
+        return false;
+    }
+    let has_content = document
+        .select(&Selector::parse("#js_content").unwrap())
+        .any(|element| element.text().any(|text| !text.trim().is_empty()));
+    if has_content {
+        return false;
+    }
+    document
+        .select(&Selector::parse("body, .weui-msg__title, .weui-msg__desc, .msg_title").unwrap())
+        .any(|element| {
+            let notice: String = element
+                .descendants()
+                .filter_map(|node| {
+                    let text = node.value().as_text()?;
+                    (!node
+                        .ancestors()
+                        .filter_map(scraper::ElementRef::wrap)
+                        .any(|parent| {
+                            matches!(
+                                parent.value().name(),
+                                "script" | "style" | "template" | "noscript"
+                            ) || parent.value().attr("hidden").is_some()
+                        }))
+                    .then_some(text)
+                })
+                .flat_map(|text| text.chars().filter(|character| !character.is_whitespace()))
+                .take(20)
+                .collect();
+            notice.trim_end_matches(['。', '.']) == "该内容已被发布者删除"
+        })
+}
+
 fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Source, String> {
     let document = Html::parse_document(html);
+    if is_deleted_wechat_article(&document, url) {
+        return Ok(Source::deleted());
+    }
     let content_type = page_kind(&document, url);
     if content_type == ContentKind::Article {
         let (title, body) = extract_page(html)?;
         return Ok(Source {
+            deleted: false,
             title,
             body,
             content_type,
@@ -700,6 +788,7 @@ fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Sour
         }
     }
     Ok(Source {
+        deleted: false,
         title,
         body: context.join("\n"),
         content_type,
@@ -728,6 +817,7 @@ async fn fetch_source_http(raw_url: &str) -> Result<Source, String> {
                     .map_err(|fetch_error| format!("{error}，且无法读取网页简介：{fetch_error}"))?;
                 let warning = Some(format!("{error}；已使用网页简介，内容可能不完整。"));
                 return Ok(Source {
+                    deleted: false,
                     title,
                     body,
                     content_type,
@@ -747,6 +837,7 @@ async fn fetch_source_http(raw_url: &str) -> Result<Source, String> {
                     .map_err(|_| format!("{error}，且无法读取网页简介"))?;
                 let (title, body) = extract_link_metadata(&html)?;
                 return Ok(Source {
+                    deleted: false,
                     title,
                     body,
                     content_type,
@@ -765,6 +856,7 @@ async fn fetch_source_http(raw_url: &str) -> Result<Source, String> {
     };
     let incomplete = warning.is_some();
     Ok(Source {
+        deleted: false,
         title,
         body,
         content_type,
@@ -858,8 +950,12 @@ pub async fn analyze(
     browser: bool,
 ) -> Result<Analysis, String> {
     let source = fetch_source_with_fallback(app, raw_url, browser, true).await?;
+    if source.deleted {
+        return Ok(Analysis::deleted());
+    }
     let page_intro = source.page_intro();
     let Source {
+        deleted: _,
         title,
         mut body,
         content_type,
@@ -905,6 +1001,7 @@ pub async fn analyze(
                 warning.unwrap_or_default()
             ));
             return Ok(Analysis {
+                deleted: false,
                 title,
                 summary: page_intro,
                 tags: vec![],
@@ -923,6 +1020,7 @@ pub async fn analyze(
             warning.unwrap_or_default()
         ));
         return Ok(Analysis {
+            deleted: false,
             title,
             summary: page_intro,
             tags: vec![],
@@ -951,6 +1049,7 @@ pub async fn analyze(
         ));
     }
     Ok(Analysis {
+        deleted: false,
         title,
         summary,
         tags,
@@ -965,6 +1064,26 @@ pub async fn analyze(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_wechat_publisher_deletions_without_matching_article_quotes() {
+        let url = "https://mp.weixin.qq.com/s?mid=1";
+        let notice = r#"<title>微信公众平台</title><script>const check = '安全验证';</script>
+            <div class="weui-msg__title">该内容已被<span>发布者删除</span></div>"#;
+        let source = web_source(notice, url, None).unwrap();
+        assert!(source.deleted);
+        assert!(source.body.is_empty());
+        let analysis = Analysis::deleted();
+        assert_eq!(
+            (analysis.title.as_str(), analysis.summary.as_str()),
+            (DELETED_ARTICLE, DELETED_ARTICLE)
+        );
+
+        let quoted = "<title>微信公众号使用指南</title><article id='js_content'><p>该内容已被发布者删除</p><p>这是微信公众号的提示文案。</p></article>";
+        assert!(!web_source(quoted, url, None).unwrap().deleted);
+        assert!(!web_source(notice, "https://example.com/status", None)
+            .is_ok_and(|source| source.deleted));
+    }
 
     #[test]
     fn distinguishes_a_portal_from_an_article_on_the_same_site() {
@@ -1080,6 +1199,18 @@ mod tests {
         );
         assert_eq!(gitlab_project("https://gitlab.com/group"), None);
     }
+    #[test]
+    fn recognizes_technical_blog_content_without_navigation() {
+        for id in ["content_views", "cnblogs_post_body", "read-article-holder"] {
+            let html = format!("<title>技术文章</title><nav>导航噪声</nav><div id='{id}'><p>{}</p><img data-actualsrc='/image.png'></div>", "文章内容".repeat(30));
+            let source = web_source(&html, "https://example.com/post/1", None).unwrap();
+            assert_eq!(source.content_type, ContentKind::Article);
+            assert!(source.body.contains("文章内容"));
+            assert!(source.body.contains("/image.png"));
+            assert!(!source.body.contains("导航噪声"));
+        }
+    }
+
     #[test]
     fn extracts_title_and_body_without_scripts() {
         let (title, body) = extract_page("<html><head><title> Hello   World </title></head><body><p>正文</p><script>ignore me</script><style>.x{}</style><p>内容</p></body></html>").unwrap();

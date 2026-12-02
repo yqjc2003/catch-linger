@@ -10,7 +10,23 @@
       <button class="nav-item" type="button" data-view="liked"><span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg>喜欢</span><span id="count-liked"></span></button>
       <button class="nav-item" type="button" data-view="archive"><span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM5.5 9v10h13V9M9 13h6"/></svg>归档</span><span id="count-archive"></span></button>
       <button class="nav-item" type="button" data-view="notes"><span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v11l-5 4H5zM14 19.5v-4h5M8 8h8M8 11h7"/></svg>笔记</span><span id="count-notes"></span></button>
-      <div class="sidebar-heading"><button id="toggle-tags" class="tag-toggle" type="button" aria-expanded="true" aria-controls="tag-filters"><svg class="tag-heading-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg><span>标签</span><svg class="tag-toggle-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="tag-heading-actions"><button id="clear-tag-filters" class="tag-heading-button" type="button" aria-label="清除标签筛选" title="清除标签筛选" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.5 7.2v5.3l-3 1.5v-6.8z M16 16l4 4m0-4-4 4"/></svg></button><button id="add-tag" class="tag-heading-button" type="button" aria-label="添加标签" title="添加标签"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div></div><div id="tag-filters" class="tag-filters"></div>
+      <div class="tag-module">
+        <div class="sidebar-heading">
+          <button id="toggle-tags" class="tag-toggle" type="button" aria-expanded="false" aria-controls="tag-filters"><span>标签</span><svg class="tag-toggle-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div class="tag-heading-actions">
+            <details id="tag-sort-menu" class="tag-sort-menu">
+              <summary class="tag-heading-button" aria-label="标签设置" title="标签设置"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></summary>
+              <div class="tag-sort-panel">
+                <button id="clear-tag-filters" type="button" hidden>清除标签筛选</button>
+                <button id="add-tag" type="button">添加标签</button>
+                <div class="tag-sort-label">排序</div>
+                <button type="button" data-tag-sort="name">名称</button><button type="button" data-tag-sort="oldest">最旧</button><button type="button" data-tag-sort="newest">最新</button><button type="button" data-tag-sort="count">数量</button><button type="button" data-tag-sort="recent">最近使用</button>
+              </div>
+            </details>
+          </div>
+        </div>
+        <div id="tag-filters" class="tag-filters" hidden></div>
+      </div>
     </div>
     <div class="sidebar-foot">
       <details id="settings-menu" class="settings-menu">
@@ -24,6 +40,17 @@
       <div class="list-title"><h1 id="list-heading">首页</h1><span id="count"></span></div>
       <div class="top-actions">
         <button id="open-add" class="icon-button add-button" type="button" aria-label="添加收藏" title="添加收藏">＋</button>
+        <details id="library-settings-menu" class="library-settings-menu">
+          <summary class="icon-button" aria-label="列表设置" title="列表设置"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></summary>
+          <div class="library-settings-panel">
+            <div class="tag-sort-label">排序文章</div>
+            <button type="button" data-list-sort="newest">从新到旧</button>
+            <button type="button" data-list-sort="oldest">从旧到新</button>
+            <div id="tag-management-actions" class="tag-management-actions" hidden>
+              <button id="edit-selected-tag" type="button">编辑标签</button><button id="delete-selected-tag" type="button" class="danger-action">删除标签</button>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
     <label class="search-label"><span class="sr-only">搜索标题、标签和正文</span><input id="search" type="search" placeholder="搜索标题、标签和正文"></label>
@@ -44,9 +71,17 @@
           <details id="reader-operations" class="reader-operations">
             <summary aria-label="更多阅读操作" title="更多阅读操作"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></summary>
             <div class="reader-operations-panel">
-              <button id="export-md" type="button">导出 Markdown</button>
-              <button id="export-pdf" type="button">导出 PDF</button>
-              <button id="refresh-reader-content" type="button">重新获取正文</button>
+              <button id="reader-like" type="button" aria-pressed="false">喜欢</button>
+              <button id="reader-archive" type="button">归档</button>
+              <details id="reader-export" class="reader-export">
+                <summary>导出</summary>
+                <div class="reader-export-options">
+                  <button id="export-md" type="button">Markdown</button>
+                  <button id="export-pdf" type="button">PDF</button>
+                </div>
+              </details>
+              <button id="refresh-reader-content" type="button">更新</button>
+              <button id="reader-delete" type="button">删除</button>
             </div>
           </details>
         </div>
@@ -87,7 +122,7 @@
 </dialog>
 <dialog id="create-tag-dialog" aria-labelledby="create-tag-heading">
   <div class="dialog-head"><h2 id="create-tag-heading">添加标签</h2><button id="close-create-tag" class="text-button" type="button" aria-label="关闭">✕</button></div>
-  <form id="create-tag-form" class="stack"><label>标签名称<input id="new-tag-name" maxlength="40" required autocomplete="off"></label><p class="hint">创建后可在文章的“编辑收藏”中使用。</p><div><button type="submit">添加标签</button></div></form>
+  <form id="create-tag-form" class="stack"><label>标签名称<input id="new-tag-name" maxlength="40" required autocomplete="off"></label><p id="create-tag-hint" class="hint">创建后可在文章的“编辑收藏”中使用。</p><div><button id="save-tag-button" type="submit">添加标签</button></div></form>
   <p id="create-tag-message" role="status"></p>
 </dialog>
 <dialog id="edit-tags-dialog" aria-labelledby="edit-tags-heading">

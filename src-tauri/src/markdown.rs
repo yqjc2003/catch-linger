@@ -67,6 +67,10 @@ pub fn from_html(input: &str) -> Result<String, String> {
                 };
                 let source = attr("data-original")
                     .or_else(|| attr("data-src"))
+                    .or_else(|| attr("data-echo"))
+                    .or_else(|| attr("data-lazy-src"))
+                    .or_else(|| attr("data-actualsrc"))
+                    .or_else(|| attr("_src"))
                     .or_else(|| attr("src"))
                     .or_else(|| {
                         attr("srcset").and_then(|set| {
@@ -200,6 +204,16 @@ mod tests {
         .unwrap();
         assert!(result.contains("/real/image.png"));
         assert!(!result.contains("placeholder.gif"));
+    }
+
+    #[test]
+    fn supports_additional_lazy_image_attributes() {
+        for attr in ["data-echo", "data-lazy-src", "data-actualsrc", "_src"] {
+            let html = format!("<img src='placeholder.gif' {attr}='/real/image.png'>");
+            let result = from_html(&html).unwrap();
+            assert!(result.contains("/real/image.png"), "{attr}: {result}");
+            assert!(!result.contains("placeholder.gif"));
+        }
     }
 
     #[test]

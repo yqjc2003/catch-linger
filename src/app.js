@@ -52,18 +52,36 @@ document.querySelector('#backup-form').addEventListener('submit', async (event) 
 backupData();
 setInterval(() => backupData(), 5 * 60 * 1000);
 const readerOperations = document.querySelector('#reader-operations');
+const readerExport = document.querySelector('#reader-export');
+const readerLike = document.querySelector('#reader-like');
+const readerArchive = document.querySelector('#reader-archive');
+function closeReaderOperations() {
+  readerExport.open = false;
+  readerOperations.open = false;
+}
 readerOperations.addEventListener('click', (event) => {
-  if (event.target.closest('.reader-operations-panel button')) readerOperations.open = false;
-});
-document.addEventListener('click', (event) => {
-  if (readerOperations.open && !readerOperations.contains(event.target)) readerOperations.open = false;
-});
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && readerOperations.open) {
-    readerOperations.open = false;
+  if (event.target.closest('.reader-operations-panel button')) {
+    closeReaderOperations();
     readerOperations.querySelector('summary').focus();
   }
 });
+readerOperations.addEventListener('toggle', () => {
+  if (!readerOperations.open) readerExport.open = false;
+});
+document.addEventListener('click', (event) => {
+  if (readerOperations.open && !readerOperations.contains(event.target)) closeReaderOperations();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && readerOperations.open) {
+    event.preventDefault();
+    const details = readerExport.open ? readerExport : readerOperations;
+    details.open = false;
+    details.querySelector('summary').focus();
+  }
+});
+readerLike.addEventListener('click', () => { if (currentItem) toggleItemState(currentItem, 'liked'); });
+readerArchive.addEventListener('click', () => { if (currentItem) toggleItemState(currentItem, 'archived'); });
+document.querySelector('#reader-delete').addEventListener('click', () => { if (currentItem) deleteCollectionItem(currentItem); });
 async function exportReaderContent(format) {
   if (!currentItem) return;
   if (readerEditing) { readerStatus.textContent = '请先保存或取消正文编辑，再导出。'; return; }
@@ -101,20 +119,35 @@ const createTagMessage = document.querySelector('#create-tag-message');
 const editTagsMessage = document.querySelector('#edit-tags-message');
 const tagToggle = document.querySelector('#toggle-tags');
 const tagFilters = document.querySelector('#tag-filters');
+const tagSortMenu = document.querySelector('#tag-sort-menu');
+const librarySettingsMenu = document.querySelector('#library-settings-menu');
+let tagSort = 'name';
+try { tagSort = localStorage.getItem('tag-sort') || 'name'; } catch { /* 排序偏好不可用时按名称排序 */ }
+if (!['name', 'oldest', 'newest', 'count', 'recent'].includes(tagSort)) tagSort = 'name';
+let listSort = 'newest';
+try { listSort = localStorage.getItem('library-sort') || 'newest'; } catch { /* 默认按最新收藏排序 */ }
+if (!['newest', 'oldest'].includes(listSort)) listSort = 'newest';
 function setTagsExpanded(expanded) {
   tagToggle.setAttribute('aria-expanded', String(expanded));
   tagFilters.hidden = !expanded;
-  try { localStorage.setItem('tags-expanded', String(expanded)); } catch { /* 偏好无法保存时仍允许切换 */ }
+  try { localStorage.setItem('tags-dropdown-expanded', String(expanded)); } catch { /* 偏好无法保存时仍允许切换 */ }
 }
-let tagsExpanded = true;
-try { tagsExpanded = localStorage.getItem('tags-expanded') !== 'false'; } catch { /* 使用默认展开状态 */ }
+let tagsExpanded = false;
+try { tagsExpanded = localStorage.getItem('tags-dropdown-expanded') === 'true'; } catch { /* 默认收起标签列表 */ }
 setTagsExpanded(tagsExpanded);
 tagToggle.addEventListener('click', () => setTagsExpanded(tagToggle.getAttribute('aria-expanded') !== 'true'));
 let editingItem = null;
+let editingTag = null;
 let availableTags = [];
 document.querySelector('#open-add').addEventListener('click', () => addDialog.showModal());
 document.querySelector('#close-add').addEventListener('click', () => addDialog.close());
 document.querySelector('#add-tag').addEventListener('click', () => {
+  tagSortMenu.open = false;
+  editingTag = null;
+  document.querySelector('#create-tag-heading').textContent = '添加标签';
+  document.querySelector('#create-tag-hint').textContent = '创建后可在文章的“编辑收藏”中使用。';
+  document.querySelector('#save-tag-button').textContent = '添加标签';
+  document.querySelector('#new-tag-name').value = '';
   createTagForm.reset();
   createTagMessage.textContent = '';
   createTagDialog.showModal();
@@ -125,10 +158,54 @@ createTagForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   createTagMessage.textContent = '';
   try {
-    await invoke('create_custom_tag', { name: document.querySelector('#new-tag-name').value });
+    const name = document.querySelector('#new-tag-name').value;
+    if (editingTag) {
+      await invoke('rename_desktop_tag', { oldName: editingTag, newName: name });
+      selectedTags = selectedTags.map((tag) => tag.toLowerCase() === editingTag.toLowerCase() ? name.trim() : tag);
+    } else {
+      await invoke('create_custom_tag', { name });
+    }
     await refresh();
     createTagDialog.close();
   } catch (error) { createTagMessage.textContent = String(error); }
+});
+document.querySelector('#edit-selected-tag').addEventListener('click', () => {
+  const tag = selectedTags.length === 1 ? selectedTags[0] : null;
+  if (!tag) return;
+  librarySettingsMenu.open = false;
+  editingTag = tag;
+  document.querySelector('#create-tag-heading').textContent = '编辑标签';
+  document.querySelector('#create-tag-hint').textContent = '修改后，所有收藏中的这个标签都会一起更新。';
+  document.querySelector('#save-tag-button').textContent = '保存修改';
+  document.querySelector('#new-tag-name').value = tag;
+  createTagMessage.textContent = '';
+  createTagDialog.showModal();
+});
+document.querySelector('#delete-selected-tag').addEventListener('click', async () => {
+  const tag = selectedTags.length === 1 ? selectedTags[0] : null;
+  if (!tag || !window.confirm(`删除标签“${tag}”？该标签会从所有收藏中移除，收藏本身会保留。`)) return;
+  librarySettingsMenu.open = false;
+  try {
+    await invoke('delete_desktop_tag', { name: tag });
+    selectedTags = selectedTags.filter((value) => value.toLowerCase() !== tag.toLowerCase());
+    await refresh();
+  } catch (error) { libraryMessage.textContent = String(error); }
+});
+document.querySelectorAll('[data-tag-sort]').forEach((button) => button.addEventListener('click', () => {
+  tagSort = button.dataset.tagSort;
+  try { localStorage.setItem('tag-sort', tagSort); } catch { /* 排序偏好不可用时仍可排序 */ }
+  tagSortMenu.open = false;
+  renderItems();
+}));
+document.querySelectorAll('[data-list-sort]').forEach((button) => button.addEventListener('click', () => {
+  listSort = button.dataset.listSort;
+  try { localStorage.setItem('library-sort', listSort); } catch { /* 列表仍可按本次选择排序 */ }
+  librarySettingsMenu.open = false;
+  renderItems();
+}));
+document.addEventListener('click', (event) => {
+  if (tagSortMenu.open && !tagSortMenu.contains(event.target)) tagSortMenu.open = false;
+  if (librarySettingsMenu.open && !librarySettingsMenu.contains(event.target)) librarySettingsMenu.open = false;
 });
 function parsedTags(value) {
   return value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean);
@@ -358,9 +435,13 @@ async function analyzeUrl() {
     pendingContentType = result.content_type;
     classificationVersion++;
     clearTimeout(classificationTimer);
-    contentKindHint.textContent = result.content_type === 'article' && result.body.trim()
-      ? '已识别为文章，收录时会保存正文。'
-      : contentHints[result.content_type];
+    if (result.deleted) {
+      contentKindHint.textContent = '';
+    } else {
+      contentKindHint.textContent = result.content_type === 'article' && result.body.trim()
+        ? '已识别为文章，收录时会保存正文。'
+        : contentHints[result.content_type];
+    }
     lastAnalyzedUrl = url;
     message.textContent = result.warning || '解析完成，可以检查或修改后保存。';
   } catch (error) {
@@ -405,16 +486,58 @@ async function refresh() {
   libraryMessage.textContent = '';
   allItems = result;
   allNotes = notes;
-  availableTags = tags.sort((a, b) => a.localeCompare(b));
+  availableTags = tags;
   renderItems();
 }
 let allItems = [];
 let allNotes = [];
 let currentView = 'unread';
 let selectedTags = [];
+let selectedUncategorized = false;
 let currentItem = null;
+const readerFetches = new Map();
+const itemStateUpdates = new Set();
+function showReaderItemActions(item) {
+  readerLike.textContent = item.liked ? '取消喜欢' : '喜欢';
+  readerLike.setAttribute('aria-pressed', String(item.liked));
+  readerArchive.textContent = item.archived ? '移回首页' : '归档';
+}
+async function toggleItemState(item, field) {
+  const key = `${item.id}:${field}`;
+  if (itemStateUpdates.has(key)) return;
+  const activeItem = currentItem?.id === item.id ? currentItem : item;
+  const value = !activeItem[field];
+  itemStateUpdates.add(key);
+  try {
+    await invoke('set_item_state', { id: item.id, field, value });
+    item[field] = value;
+    if (currentItem?.id === item.id) {
+      currentItem[field] = value;
+      showReaderItemActions(currentItem);
+    }
+    await refresh();
+  } catch (error) {
+    (currentItem?.id === item.id ? readerStatus : libraryMessage).textContent = String(error);
+  } finally {
+    itemStateUpdates.delete(key);
+  }
+}
+async function deleteCollectionItem(item) {
+  if (currentItem?.id === item.id && !mayLeaveReaderEditor()) return;
+  if (!window.confirm(`删除“${item.title}”？`)) return;
+  try {
+    if (currentItem?.id === item.id && readerEditing) setReaderEditing(false);
+    await invoke('delete_item', { id: item.id });
+    if (currentItem?.id === item.id) await closeReader();
+    try { localStorage.removeItem(positionKey(item)); } catch { /* 收藏删除已成功 */ }
+    await refresh();
+  } catch (error) {
+    (currentItem?.id === item.id ? readerStatus : libraryMessage).textContent = String(error);
+  }
+}
 document.querySelector('#clear-tag-filters').addEventListener('click', () => {
   selectedTags = [];
+  selectedUncategorized = false;
   renderItems();
 });
 function noteTime(value) {
@@ -422,51 +545,75 @@ function noteTime(value) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 function renderItems() {
-  document.querySelector('#clear-tag-filters').hidden = selectedTags.length === 0;
+  document.querySelector('#clear-tag-filters').hidden = selectedTags.length === 0 && !selectedUncategorized;
   document.querySelector('#count-unread').textContent = allItems.filter((item) => !item.archived).length;
   document.querySelector('#count-liked').textContent = allItems.filter((item) => item.liked && !item.archived).length;
   document.querySelector('#count-archive').textContent = allItems.filter((item) => item.archived).length;
   document.querySelector('#count-notes').textContent = allItems.filter((item) => item.note_count > 0 || item.content_type === 'note').length;
   const tagFilters = document.querySelector('#tag-filters');
   tagFilters.replaceChildren();
-  for (const tag of availableTags) {
+  const tagDates = (tag) => allItems.filter((item) => item.tags.some((value) => value.toLowerCase() === tag.toLowerCase()))
+    .map((item) => item.created_at || '').sort();
+  const orderedTags = [...availableTags].sort((a, b) => {
+    if (tagSort === 'count') return countTagItems(allItems, currentView, b) - countTagItems(allItems, currentView, a) || a.localeCompare(b);
+    if (tagSort === 'oldest') return (tagDates(a)[0] || '').localeCompare(tagDates(b)[0] || '') || a.localeCompare(b);
+    if (tagSort === 'newest') return (tagDates(b)[0] || '').localeCompare(tagDates(a)[0] || '') || a.localeCompare(b);
+    if (tagSort === 'recent') return (tagDates(b).at(-1) || '').localeCompare(tagDates(a).at(-1) || '') || a.localeCompare(b);
+    return a.localeCompare(b, undefined, { sensitivity: 'base' });
+  });
+  for (const tag of orderedTags) {
     const row = document.createElement('div');
     row.className = 'tag-row';
     const button = document.createElement('button');
     button.type = 'button'; button.className = 'tag-filter';
     const name = document.createElement('span'); name.className = 'tag-name'; name.textContent = tag;
     const count = document.createElement('span'); count.className = 'tag-count'; count.textContent = `(${countTagItems(allItems, currentView, tag)})`;
-    button.append(name, count);
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true'); icon.classList.add('tag-row-icon');
+    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path'); shape.setAttribute('d', 'M4 5h7l9 9-6 6-9-9z M8 8h.01'); icon.append(shape);
+    button.append(icon, name, count);
     const selected = selectedTags.some((value) => value.toLowerCase() === tag.toLowerCase());
     button.classList.toggle('active', selected);
     button.setAttribute('aria-pressed', String(selected));
-    button.addEventListener('click', () => {
-      selectedTags = toggleTag(selectedTags, tag);
+    button.addEventListener('click', (event) => {
+      selectedUncategorized = false;
+      selectedTags = selected || event.shiftKey ? toggleTag(selectedTags, tag) : [tag];
       renderItems();
     });
-    const remove = document.createElement('button');
-    remove.type = 'button'; remove.className = 'delete-tag-button'; remove.textContent = '×';
-    remove.setAttribute('aria-label', `删除标签 ${tag}`);
-    remove.title = `删除标签 ${tag}`;
-    remove.addEventListener('click', async () => {
-      if (!window.confirm(`删除标签“${tag}”？该标签会从所有收藏中移除，收藏本身会保留。`)) return;
-      remove.disabled = true;
-      try {
-        await invoke('delete_desktop_tag', { name: tag });
-        selectedTags = selectedTags.filter((value) => value.toLowerCase() !== tag.toLowerCase());
-        await refresh();
-      } catch (error) {
-        libraryMessage.textContent = String(error);
-        remove.disabled = false;
-      }
-    });
-    row.append(button, remove);
+    row.append(button);
     tagFilters.append(row);
   }
+  const uncategorizedRow = document.createElement('div');
+  uncategorizedRow.className = 'tag-row';
+  const uncategorizedButton = document.createElement('button');
+  uncategorizedButton.type = 'button'; uncategorizedButton.className = 'tag-filter';
+  const uncategorizedName = document.createElement('span'); uncategorizedName.className = 'tag-name'; uncategorizedName.textContent = '无标签';
+  const uncategorizedCount = document.createElement('span'); uncategorizedCount.className = 'tag-count';
+  uncategorizedCount.textContent = `(${allItems.filter((item) => !item.tags.length && matchesLibraryView(item, currentView, [])).length})`;
+  uncategorizedButton.append(uncategorizedName, uncategorizedCount);
+  uncategorizedButton.classList.toggle('active', selectedUncategorized);
+  uncategorizedButton.setAttribute('aria-pressed', String(selectedUncategorized));
+  uncategorizedButton.addEventListener('click', () => {
+    selectedUncategorized = !selectedUncategorized;
+    selectedTags = [];
+    renderItems();
+  });
+  uncategorizedRow.append(uncategorizedButton);
+  tagFilters.append(uncategorizedRow);
   const titles = { unread: '首页', liked: '喜欢', archive: '归档', notes: '笔记' };
-  document.querySelector('#list-heading').textContent = titles[currentView];
+  const singleSelectedTag = selectedTags.length === 1 ? selectedTags[0] : null;
+  document.querySelector('#list-heading').textContent = singleSelectedTag || titles[currentView];
+  document.querySelector('#tag-management-actions').hidden = !singleSelectedTag;
+  document.querySelectorAll('[data-list-sort]').forEach((button) => {
+    button.dataset.selected = String(button.dataset.listSort === listSort);
+  });
   document.querySelectorAll('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === currentView));
-  const result = allItems.filter((item) => matchesLibraryView(item, currentView, selectedTags));
+  const result = allItems.filter((item) => matchesLibraryView(item, currentView, selectedTags)
+    && (!selectedUncategorized || !item.tags.length));
+  result.sort((a, b) => {
+    const dateOrder = (a.created_at || '').localeCompare(b.created_at || '');
+    return listSort === 'newest' ? -dateOrder || b.id - a.id : dateOrder || a.id - b.id;
+  });
   items.replaceChildren();
   document.querySelector('#count').textContent = `${result.length} 条`;
   if (!result.length) {
@@ -509,9 +656,14 @@ function renderItems() {
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('role', 'img'); icon.setAttribute('aria-label', label); icon.classList.add('item-kind-icon');
     const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path'); shape.setAttribute('d', path); icon.append(shape);
-    const titleText = document.createElement('span'); titleText.textContent = item.title; title.append(icon, titleText);
-    const address = document.createElement('span'); address.textContent = item.url || ''; address.title = item.url || '';
-    url.append(address);
+    const spinner = document.createElement('span'); spinner.className = 'item-refresh-spinner';
+    spinner.setAttribute('role', 'img'); spinner.setAttribute('aria-label', '正在后台重新获取');
+    spinner.hidden = !readerFetches.get(item.id)?.loading;
+    const titleText = document.createElement('span'); titleText.textContent = item.title; title.append(icon, spinner, titleText);
+    if (item.url) {
+      const address = document.createElement('span'); address.textContent = item.url; address.title = item.url;
+      url.append(address);
+    }
     const summary = document.createElement('p'); summary.textContent = item.summary;
     const footer = document.createElement('div'); footer.className = 'item-footer';
     const tags = document.createElement('div'); tags.className = 'item-tags';
@@ -534,21 +686,19 @@ function renderItems() {
     editTags.addEventListener('click', () => openTagEditor(item));
     const like = actionButton(item.liked ? '取消喜欢' : '喜欢', 'M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z', item.liked);
     like.setAttribute('aria-pressed', String(item.liked));
-    like.addEventListener('click', async () => { try { await invoke('set_item_state', { id: item.id, field: 'liked', value: !item.liked }); await refresh(); } catch (error) { libraryMessage.textContent = String(error); } });
+    like.addEventListener('click', () => toggleItemState(item, 'liked'));
     const archive = actionButton(item.archived ? '移回首页' : '归档', item.archived ? 'M4 5h16v4H4z M5.5 9v10h13V9 M9 15l3-3 3 3 M12 12v5' : 'M4 5h16v4H4z M5.5 9v10h13V9 M9 13h6');
-    archive.addEventListener('click', async () => { try { await invoke('set_item_state', { id: item.id, field: 'archived', value: !item.archived }); await refresh(); } catch (error) { libraryMessage.textContent = String(error); } });
+    archive.addEventListener('click', () => toggleItemState(item, 'archived'));
     const remove = actionButton('删除', 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5');
-    remove.addEventListener('click', async () => {
-      if (currentItem?.id === item.id && !mayLeaveReaderEditor()) return;
-      if (!window.confirm(`删除“${item.title}”？`)) return;
-      try {
-        if (currentItem?.id === item.id && readerEditing) setReaderEditing(false);
-        await invoke('delete_item', { id: item.id });
-        if (currentItem?.id === item.id) await closeReader();
-        try { localStorage.removeItem(positionKey(item)); } catch { /* 收藏删除已成功 */ }
-        await refresh();
-      } catch (error) { libraryMessage.textContent = String(error); }
-    });
+    remove.addEventListener('click', () => deleteCollectionItem(item));
+    if (item.url) {
+      const openLink = actionButton('打开原链接', 'M14 4h6v6 M20 4l-9 9 M19 13v6H5V5h6');
+      openLink.addEventListener('click', async () => {
+        try { await invoke('open_original', { url: item.url }); }
+        catch (error) { libraryMessage.textContent = String(error); }
+      });
+      actions.append(openLink);
+    }
     actions.append(like, archive, editTags, remove);
     footer.append(tags, actions);
     info.append(title, url, summary, footer); row.append(info); items.append(row);
@@ -867,13 +1017,27 @@ function showReaderKind(item) {
   readerBody.hidden = linkOnly;
   readerNotesSection.hidden = linkOnly;
   editReaderButton.hidden = linkOnly;
-  document.querySelector('#export-md').hidden = linkOnly;
-  document.querySelector('#export-pdf').hidden = linkOnly;
+  readerExport.hidden = linkOnly;
+  if (linkOnly) readerExport.open = false;
   refreshReaderContent.hidden = !item.url;
-  refreshReaderContent.textContent = linkOnly ? '更新简介' : '重新获取正文';
+  refreshReaderContent.textContent = '更新';
+}
+function showReaderFetchStatus(item) {
+  const state = readerFetches.get(item.id);
+  retryReaderContent.disabled = refreshReaderContent.disabled = !!state?.loading;
+  if (state?.loading) {
+    editReaderButton.disabled = true;
+    readerStatus.textContent = isLinkOnly(item) ? '正在读取网页并更新简介……' : '正在后台读取网页；若需登录或验证，将显示收录窗口……';
+  } else if (state?.error) {
+    readerStatus.textContent = state.error;
+  }
+}
+function updateItemFetchSpinner(id) {
+  const spinner = items.querySelector(`[data-item-id="${id}"] .item-refresh-spinner`);
+  if (spinner) spinner.hidden = !readerFetches.get(id)?.loading;
 }
 async function openReader(item, annotation = null) {
-  readerOperations.open = false;
+  closeReaderOperations();
   if (!mayLeaveReaderEditor()) return;
   if (readerEditing) setReaderEditing(false);
   clearTimeout(positionTimer);
@@ -882,6 +1046,7 @@ async function openReader(item, annotation = null) {
   restoringPosition = false;
   const version = ++readerVersion;
   currentItem = item;
+  showReaderItemActions(item);
   closeAnnotationPopover();
   resolvedAnnotations = [];
   currentReaderData = null;
@@ -905,9 +1070,8 @@ async function openReader(item, annotation = null) {
   retryReaderContent.hidden = !item.url;
   readerBody.textContent = '正在读取正文……';
   readerEmpty.hidden = true;
-  retryReaderContent.disabled = false;
-  refreshReaderContent.disabled = false;
   readerStatus.textContent = '';
+  showReaderFetchStatus(item);
   document.querySelector('#notes').replaceChildren();
   document.querySelector('#note-message').textContent = '';
   if (!isLinkOnly(item)) refreshNotes(item.id).catch((error) => { document.querySelector('#note-message').textContent = String(error); });
@@ -929,18 +1093,18 @@ async function showReaderContent(result, item, version, annotation = null) {
   restoringPosition = false;
   readingBlocks = [];
   readingEstimate.hidden = true;
-  readerStatus.textContent = '';
   readerBody.replaceChildren();
   item.content_type = result.content_type;
   item.summary = result.summary;
   showReaderKind(item);
+  readerStatus.textContent = isLinkOnly(item) ? '' : result.source_note || '';
+  showReaderFetchStatus(item);
   if (isLinkOnly(item)) {
     readerEmpty.hidden = true;
     return;
   }
-  readerStatus.textContent = result.source_note || '';
   readerEmpty.hidden = !!result.body.trim();
-  if (!result.body.trim()) { editReaderButton.disabled = false; if (annotation) jumpToAnnotation(annotation); return; }
+  if (!result.body.trim()) { editReaderButton.disabled = !!readerFetches.get(item.id)?.loading; if (annotation) jumpToAnnotation(annotation); return; }
   const html = await invoke('render_markdown', { body: result.body, images: result.images || [] });
   if (version !== readerVersion) return;
   // HTML 由 Rust 的 Markdown 渲染器和白名单清理器共同生成。
@@ -959,7 +1123,7 @@ async function showReaderContent(result, item, version, annotation = null) {
       if (version !== readerVersion) return;
       restoringPosition = false;
       readerReady = true;
-      editReaderButton.disabled = false;
+      editReaderButton.disabled = !!readerFetches.get(item.id)?.loading;
       if (annotation) jumpToAnnotation(annotation);
     });
   });
@@ -967,21 +1131,34 @@ async function showReaderContent(result, item, version, annotation = null) {
 async function retrieveReaderContent(force) {
   if (!currentItem || readerEditing) return;
   const item = currentItem;
+  if (readerFetches.get(item.id)?.loading) return;
   const linkOnly = isLinkOnly(item);
   if (force && !window.confirm(linkOnly ? '重新读取网页并更新简介。继续吗？' : '重新获取会重新判断网页类型，并更新正文和简介。继续吗？')) return;
-  const version = readerVersion;
-  retryReaderContent.disabled = true;
-  refreshReaderContent.disabled = true;
-  editReaderButton.disabled = true;
-  readerStatus.textContent = linkOnly ? '正在读取网页并更新简介……' : '正在后台读取网页；若需登录或验证，将显示收录窗口……';
+  readerFetches.set(item.id, { loading: true });
+  updateItemFetchSpinner(item.id);
+  showReaderFetchStatus(item);
+  let result;
   try {
-    const result = await invoke('fetch_reader_content', { id: item.id, force });
-    if (version === readerVersion) { item.title = result.title; item.summary = result.summary; readerTitle.textContent = result.title; await showReaderContent(result, item, version); await refresh(); }
+    result = await invoke('fetch_reader_content', { id: item.id, force });
+    readerFetches.delete(item.id);
   } catch (error) {
-    if (version === readerVersion) { readerStatus.textContent = `${linkOnly ? '无法更新简介' : '无法获取正文'}：${String(error)}`; editReaderButton.disabled = !currentReaderData || linkOnly; }
+    readerFetches.set(item.id, { error: `${linkOnly ? '无法更新简介' : '无法获取正文'}：${String(error)}` });
   } finally {
-    if (version === readerVersion) { retryReaderContent.disabled = false; refreshReaderContent.disabled = false; }
+    updateItemFetchSpinner(item.id);
   }
+  if (currentItem?.id === item.id) {
+    showReaderFetchStatus(currentItem);
+    if (result) {
+      const version = ++readerVersion;
+      currentItem.title = result.title;
+      readerTitle.textContent = result.title;
+      try { await showReaderContent(result, currentItem, version); }
+      catch (error) { if (version === readerVersion) readerStatus.textContent = String(error); }
+    } else {
+      editReaderButton.disabled = !currentReaderData || linkOnly;
+    }
+  }
+  if (result) await refresh().catch((error) => { libraryMessage.textContent = String(error); });
 }
 retryReaderContent.addEventListener('click', () => retrieveReaderContent(false));
 refreshReaderContent.addEventListener('click', () => retrieveReaderContent(true));
@@ -1021,13 +1198,14 @@ fullscreenButton.addEventListener('click', () => {
   setReaderFullscreen(!document.body.classList.contains('reader-fullscreen'));
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && document.body.classList.contains('reader-fullscreen') && !document.querySelector('dialog[open]')) {
+  if (!event.defaultPrevented && event.key === 'Escape' && document.body.classList.contains('reader-fullscreen') && !document.querySelector('dialog[open]')) {
     event.preventDefault();
     setReaderFullscreen(false);
   }
 });
 async function closeReader() {
   if (!mayLeaveReaderEditor()) return;
+  closeReaderOperations();
   if (readerEditing) setReaderEditing(false);
   clearTimeout(positionTimer);
   saveReaderPosition();
