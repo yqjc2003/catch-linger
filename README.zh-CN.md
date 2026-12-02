@@ -1,8 +1,8 @@
-# 拾藏 · CatchLinger
+# CatchLinger
 
 [English](README.md) | **简体中文**
 
-拾藏是本地优先的桌面收藏与阅读应用，用于收录链接、阅读文章和整理笔记。客户端基于 Rust 和 Tauri，使用操作系统自带的 WebView，不内嵌 Chrome，也不依赖在线账号或托管后端。收藏保存在本机 SQLite 中。
+CatchLinger是本地优先的桌面收藏与阅读应用，用于收录链接、阅读文章和整理笔记。客户端基于 Rust 和 Tauri，使用操作系统自带的 WebView，不内嵌 Chrome，也不依赖在线账号或托管后端。收藏保存在本机 SQLite 中。
 
 ## 主要功能
 
@@ -42,7 +42,7 @@ Windows 安装程序生成在 `src-tauri/target/release/bundle/nsis/`。首次�
 
 MCP 客户端使用 Streamable HTTP 连接 `http://127.0.0.1:46917/mcp`。服务提供 `catchlinger_save`、`catchlinger_search` 和 `catchlinger_list_tags`；重复收录已有网址不会覆盖原收藏。
 
-也可以使用 stdio 接入：打开「设置 → MCP 设置」，复制其中生成的 `mcpServers` 配置，客户端会按需启动 `cl-mcp.exe`。它直接访问本地数据，不需要运行拾藏或启用 HTTP 服务；更新应用后请重新复制配置。
+也可以使用 stdio 接入：打开「设置 → MCP 设置」，复制其中生成的 `mcpServers` 配置，客户端会按需启动 `cl-mcp.exe`。它直接访问本地数据，不需要运行CatchLinger或启用 HTTP 服务；更新应用后请重新复制配置。
 
 [catch-and-linger Skill](skills/catch-and-linger/SKILL.md) 可将网址交给正在运行的客户端。Windows 下执行 `pnpm skill:install` 可为当前用户安装 Skill。[浏览器扩展](extension/)同样通过本地 MCP 工作，以未打包扩展方式加载即可。
 

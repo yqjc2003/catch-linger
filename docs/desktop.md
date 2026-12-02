@@ -6,7 +6,7 @@
 
 「设置 → MCP 设置」可启停仅监听 `127.0.0.1:46917` 的 Streamable HTTP 服务；开启后客户端后续启动时会自动恢复，关闭客户端后服务停止。本机程序无需密钥即可连接。本地 Agent 可使用 `catchlinger_save`、`catchlinger_search` 和 `catchlinger_list_tags`；[Skill](../skills/catch-and-linger/SKILL.md) 与浏览器扩展均通过该服务提交网址。重复收录不会覆盖已有收藏。
 
-需要 stdio 方式的 MCP 客户端，可从 MCP 设置中复制 `mcpServers` 配置。`cl-mcp.exe` 由客户端按需启动，直接访问配置中指定的本地数据目录，无需运行拾藏主程序或启用 HTTP 服务。生成的配置包含当前应用的数据目录；应用更新或数据目录变更后请重新复制配置。拾藏运行时会检测其他进程对数据库的修改并刷新收藏列表。
+需要 stdio 方式的 MCP 客户端，可从 MCP 设置中复制 `mcpServers` 配置。`cl-mcp.exe` 由客户端按需启动，直接访问配置中指定的本地数据目录，无需运行CatchLinger主程序或启用 HTTP 服务。生成的配置包含当前应用的数据目录；应用更新或数据目录变更后请重新复制配置。CatchLinger运行时会检测其他进程对数据库的修改并刷新收藏列表。
 
 stdio 服务将启动、工具调用、收录结果和错误记录到数据目录下的 `logs/cl-mcp.log`，每行是一条 JSON 记录。网址只记录到路径，省略用户名、密码、查询参数和片段；不记录 API Key、搜索词或文章正文。日志文件可能包含访问网址和本地路径。若 MCP 客户端未信任或未启动该程序，不会产生调用记录；HTTP 服务不写入此文件。
 
@@ -37,7 +37,7 @@ pnpm install
 pnpm desktop:dev
 ```
 
-数据库位于 Tauri 应用本地数据目录的 `trove.sqlite3`。此开发版本的数据格式尚未稳定，不应保存唯一副本。
+数据库位于 Tauri 应用本地数据目录的 `catchlinger.sqlite3`。此开发版本的数据格式尚未稳定，不应保存唯一副本。
 
 开发或隔离测试时，可用环境变量 `CATCHLINGER_DATA_DIR` 指定绝对路径作为应用数据目录；更换路径相当于使用独立资料库，不会迁移已有数据。
 

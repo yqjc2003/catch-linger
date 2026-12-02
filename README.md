@@ -1,4 +1,4 @@
-# CatchLinger · 拾藏
+# CatchLinger
 
 **English** | [简体中文](README.zh-CN.md)
 

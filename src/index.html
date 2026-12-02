@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>拾藏</title><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CatchLinger</title><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
 <body>
 <div class="workspace">
   <nav class="sidebar" aria-label="收藏导航">
-    <button id="show-library" class="brand-button" type="button"><span class="brand-name">CatchLinger</span><span class="brand-subtitle">拾藏</span></button>
+    <button id="show-library" class="brand-button" type="button"><span class="brand-name">CatchLinger</span><span class="brand-subtitle">Catch and Linger</span></button>
     <div class="navigation">
       <button class="nav-item active" type="button" data-view="unread"><span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M9.5 19.5v-6h5v6"/></svg>首页</span><span id="count-unread"></span></button>
       <button class="nav-item" type="button" data-view="liked"><span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg>喜欢</span><span id="count-liked"></span></button>
@@ -31,7 +31,7 @@
     <div class="sidebar-foot">
       <details id="settings-menu" class="settings-menu">
         <summary aria-label="打开应用设置" title="设置"><span aria-hidden="true">⚙</span> 设置</summary>
-        <div class="menu-panel"><button id="open-reader-settings" type="button">阅读设置</button><button id="open-mcp" type="button">MCP 设置</button><button id="open-ai" type="button">AI 设置</button><button id="backup-now" type="button">备份</button><button type="button" disabled>云同步（尚未开放）</button></div>
+        <div class="menu-panel"><button id="open-reader-settings" type="button">阅读设置</button><button id="open-extension" type="button">浏览器插件</button><button id="open-mcp" type="button">MCP 设置</button><button id="open-ai" type="button">AI 设置</button><button id="backup-now" type="button">备份</button><button type="button" disabled>云同步（尚未开放）</button></div>
       </details>
     </div>
   </nav>
@@ -140,6 +140,10 @@
   <div class="dialog-head"><h2 id="backup-heading">导出备份</h2><button id="close-backup" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <form id="backup-form" class="stack"><p class="hint">选择文件夹后，将在其中创建单个备份文件。</p><label class="mcp-switch"><input id="backup-agent" type="checkbox">包含 Agent 配置</label><p class="hint">包括 AI 模型、API 密钥和本地 MCP 设置。包含密钥的备份请妥善保管。</p><div><button id="submit-backup" type="submit">选择文件夹并导出</button></div><div id="backup-result" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>备份导出成功</strong><span class="backup-result-label">保存位置</span><span id="backup-path" class="backup-result-path"></span></div></div><p id="backup-message" class="backup-error" role="alert" hidden></p></form>
 </dialog>
+<dialog id="extension-dialog" aria-labelledby="extension-heading">
+  <div class="dialog-head"><h2 id="extension-heading">浏览器插件</h2><button id="close-extension" class="text-button" type="button" aria-label="关闭">✕</button></div>
+  <div class="stack"><p>在 Chrome 或 Edge 中点击插件图标，或在网页右键菜单选择“收录”，即可将当前网页交给CatchLinger。</p><p class="hint">插件仅连接本机客户端，不向外部接口发送请求。使用时请保持客户端运行，并在 MCP 设置中启用本地服务。</p><p class="hint">下载 ZIP 后解压到固定文件夹。在 Edge 打开 edge://extensions，或在 Chrome 打开 chrome://extensions，开启开发者模式，点击“加载解压缩的扩展”，选择包含 manifest.json 的文件夹。安装后请保留该文件夹，并可将插件固定到工具栏。</p><div><button id="export-extension" type="button">下载 ZIP 插件包</button></div><p id="extension-status" role="status"></p></div>
+</dialog>
 <dialog id="reader-settings-dialog" aria-labelledby="reader-settings-heading">
   <div class="dialog-head"><h2 id="reader-settings-heading">阅读设置</h2><button id="close-reader-settings" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <div class="reading-settings">
@@ -166,20 +170,20 @@
   <div class="dialog-head"><h2 id="mcp-heading">本地 MCP 服务</h2><button id="close-mcp" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <form id="mcp-form" class="stack">
     <label class="mcp-switch"><input id="mcp-enabled" type="checkbox">启动时启用本地 MCP 服务</label>
-    <p class="hint">此开关仅控制 HTTP 服务。stdio 由 MCP 客户端启动，不需要启动拾藏或启用 HTTP 服务。</p>
+    <p class="hint">此开关仅控制 HTTP 服务。stdio 由 MCP 客户端启动，不需要启动CatchLinger或启用 HTTP 服务。</p>
     <label>当前数据目录<input id="mcp-data-dir" readonly></label>
     <div><button type="submit">保存设置</button></div>
     <div id="mcp-success" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>设置已保存</strong></div></div><p id="mcp-message" class="backup-error" role="alert" hidden></p>
     <section class="mcp-transport" aria-labelledby="mcp-http-heading">
       <h3 id="mcp-http-heading">HTTP 连接</h3>
-      <p class="hint">适合支持 Streamable HTTP 的 MCP 客户端。启用并保存服务后，将下方地址填入客户端的 MCP 地址字段；使用时需保持拾藏运行。服务仅限本机访问，无需密钥。</p>
+      <p class="hint">适合支持 Streamable HTTP 的 MCP 客户端。启用并保存服务后，将下方地址填入客户端的 MCP 地址字段；使用时需保持CatchLinger运行。服务仅限本机访问，无需密钥。</p>
       <label>连接地址<input id="mcp-url" readonly></label>
     </section>
     <section class="mcp-transport" aria-labelledby="mcp-stdio-heading">
       <h3 id="mcp-stdio-heading">stdio 连接</h3>
-      <p class="hint">适合通过 command 启动 MCP 程序的客户端。将下方配置复制到客户端配置文件，客户端会按需启动 cl-mcp.exe，直接访问拾藏的本地数据。</p>
+      <p class="hint">适合通过 command 启动 MCP 程序的客户端。将下方配置复制到客户端配置文件，客户端会按需启动 cl-mcp.exe，直接访问CatchLinger的本地数据。</p>
       <label>客户端配置<textarea id="mcp-stdio-config" rows="6" readonly spellcheck="false"></textarea></label>
-      <p class="hint">使用 stdio 时无需运行拾藏主程序，也无需启用 HTTP 服务。配置中的数据目录与当前应用一致；应用更新或数据目录变更后请重新复制配置。</p>
+      <p class="hint">使用 stdio 时无需运行CatchLinger主程序，也无需启用 HTTP 服务。配置中的数据目录与当前应用一致；应用更新或数据目录变更后请重新复制配置。</p>
       <label>stdio 日志文件<input id="mcp-log-path" readonly></label>
       <p class="hint">记录进程启动、工具调用和结果；网址仅记录到路径，不记录查询参数、API Key 或文章内容。若客户端未启动程序，日志中不会有该次调用。</p>
     </section>

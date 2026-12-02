@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "拾藏 CatchLinger",
+  "name": "CatchLinger",
   "version": "0.1.0",
-  "description": "将当前网址交给本机拾藏客户端收录。",
-  "permissions": ["storage", "activeTab"],
+  "description": "主动收录时读取当前页面并交给本机CatchLinger客户端处理；配置 AI 时页面内容可能发送给 AI 服务。",
+  "permissions": ["activeTab", "contextMenus", "scripting"],
   "host_permissions": ["http://127.0.0.1/*"],
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
   "background": { "service_worker": "background.js" },
-  "action": { "default_title": "拾藏", "default_popup": "popup.html" },
-  "options_page": "options.html"
+  "action": { "default_title": "收录当前网页", "default_icon": { "16": "icon16.png", "48": "icon48.png" } }
 }

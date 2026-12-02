@@ -81,9 +81,29 @@ fn migrate_windows_data(old: &std::path::Path, new: &std::path::Path) -> Result<
             .write_all(&contents)
             .map_err(|e| format!("无法迁移密钥：{e}"))?;
     }
-    let old_db = old.join("trove.sqlite3");
-    let new_db = new.join("trove.sqlite3");
-    if old_db.is_file() && !new_db.exists() {
+    migrate_database(&[new, old], new)?;
+    Ok(())
+}
+
+fn migrate_database(sources: &[&std::path::Path], new: &std::path::Path) -> Result<(), String> {
+    let new_db = new.join("catchlinger.sqlite3");
+    if new_db.exists() { return Ok(()); }
+    let mut candidates = Vec::new();
+    for dir in sources {
+        if !dir.is_dir() { continue; }
+        for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().is_some_and(|ext| ext == "sqlite3") && path != new_db {
+                if let Ok(db) = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) {
+                    let is_library = db.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'items'", [], |row| row.get::<_, i64>(0)).unwrap_or(0) == 1;
+                    if is_library { candidates.push(path); }
+                }
+            }
+        }
+        if !candidates.is_empty() { break; }
+    }
+    if candidates.len() > 1 { return Err("发现多个旧数据库，请保留需要迁移的数据库后重试".into()); }
+    if let Some(old_db) = candidates.pop() {
         let temporary = new.join(format!("migration-{}.sqlite3", uuid::Uuid::new_v4()));
         let result: Result<(), String> = (|| {
             let db =
@@ -105,7 +125,9 @@ fn database(app: &tauri::AppHandle) -> Result<Connection, String> {
     let _guard = DATABASE_INIT
         .lock()
         .map_err(|_| "无法初始化本地数据库".to_string())?;
-    let conn = Connection::open(data_dir(app)?.join("trove.sqlite3")).map_err(|e| e.to_string())?;
+    let dir = data_dir(app)?;
+    migrate_database(&[&dir], &dir)?;
+    let conn = Connection::open(dir.join("catchlinger.sqlite3")).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(|e| e.to_string())?;
     initialize_database(&conn)?;
@@ -456,28 +478,8 @@ async fn analyze_url(app: tauri::AppHandle, url: String) -> Result<analysis::Ana
     let settings = get_ai_settings(app.clone())?;
     let key = read_key(&app)?;
     if key.is_empty() {
-        let mut source = analysis::fetch_source(&app, &url, false).await?;
-        if source.deleted {
-            return Ok(analysis::Analysis::deleted());
-        }
-        let summary = source.page_intro();
-        let warning = if source.content_type.is_link_only() {
-            source.body.clear();
-            "未配置 AI，可手工补充简介和标签。"
-        } else {
-            "未配置 AI，已使用本地转换；可手工填写摘要和标签。"
-        };
-        return Ok(analysis::Analysis {
-            deleted: false,
-            title: source.title,
-            summary,
-            tags: vec![],
-            body: source.body,
-            content_type: source.content_type,
-            warning: Some(format!("{}{warning}", source.warning.unwrap_or_default())),
-            images: source.images,
-            source_incomplete: source.incomplete,
-        });
+        let source = analysis::fetch_public_source(&app, &url).await?;
+        return analyze_without_ai(source);
     }
     let available_tags = list_desktop_tags_in_db(&database(&app)?)?;
     let mut result = analysis::analyze(
@@ -490,10 +492,33 @@ async fn analyze_url(app: tauri::AppHandle, url: String) -> Result<analysis::Ana
         false,
     )
     .await?;
-    // AI 请求期间标签可能被删除；返回前再按当前标签库校验。
     let current_tags = list_desktop_tags_in_db(&database(&app)?)?;
     result.tags = analysis::select_existing_tags(&result.tags, &current_tags);
     Ok(result)
+}
+
+fn analyze_without_ai(mut source: analysis::Source) -> Result<analysis::Analysis, String> {
+    if source.deleted {
+        return Ok(analysis::Analysis::deleted());
+    }
+    let summary = source.page_intro();
+    let warning = if source.content_type.is_link_only() {
+        source.body.clear();
+        "未配置 AI，可手工补充简介和标签。"
+    } else {
+        "未配置 AI，已使用本地转换；可手工填写摘要和标签。"
+    };
+    return Ok(analysis::Analysis {
+        deleted: false,
+        title: source.title,
+        summary,
+        tags: vec![],
+        body: source.body,
+        content_type: source.content_type,
+        warning: Some(format!("{}{warning}", source.warning.unwrap_or_default())),
+        images: source.images,
+        source_incomplete: source.incomplete,
+    });
 }
 
 #[tauri::command]
@@ -749,7 +774,11 @@ fn validate_item_metadata(title: &str, summary: &str) -> Result<(), String> {
 
 #[tauri::command]
 fn save_item(app: tauri::AppHandle, item: SaveItem) -> Result<(), String> {
-    save_item_in_db(&database(&app)?, item)
+    if save_item_in_db_with_options(&database(&app)?, item, true)? {
+        Ok(())
+    } else {
+        Err("该链接已收录，请在收藏列表中打开已有内容。".into())
+    }
 }
 
 #[derive(Deserialize)]
@@ -1394,7 +1423,7 @@ fn create_backup(
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
         .filter(|entry| {
-            entry.file_name().to_string_lossy().starts_with("trove-")
+            entry.file_name().to_string_lossy().starts_with("catchlinger-")
                 && entry.path().extension().is_some_and(|ext| ext == "sqlite3")
         })
         .collect();
@@ -1411,7 +1440,7 @@ fn backup_filename() -> Result<String, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_millis();
-    Ok(format!("trove-{stamp}-{}.sqlite3", uuid::Uuid::new_v4()))
+    Ok(format!("catchlinger-{stamp}-{}.sqlite3", uuid::Uuid::new_v4()))
 }
 
 fn export_backup_path(folder: &std::path::Path, date: &str) -> std::path::PathBuf {
@@ -1521,6 +1550,32 @@ async fn export_backup(
 }
 
 #[tauri::command]
+async fn export_browser_extension(format: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if format != "zip" {
+            return Err("不支持的插件包格式".into());
+        }
+        let (filename, extension, bytes): (&str, &str, &[u8]) = (
+            "catchlinger-extension.zip",
+            "zip",
+            include_bytes!(concat!(env!("OUT_DIR"), "/catchlinger-extension.zip")),
+        );
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("保存浏览器插件包")
+            .set_file_name(filename)
+            .add_filter(extension, &[extension])
+            .save_file()
+        else {
+            return Ok(None);
+        };
+        std::fs::write(&path, bytes).map_err(|error| format!("无法保存插件包：{error}"))?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn export_markdown(app: tauri::AppHandle, id: i64) -> Result<Option<String>, String> {
     let item = get_reader_item_in_db(&database(&app)?, id)?;
     export::markdown(item).await
@@ -1555,6 +1610,7 @@ fn main() {
             local_mcp::set_mcp_enabled,
             create_backup,
             export_backup,
+            export_browser_extension,
             export_markdown,
             export_pdf,
             list_items,
@@ -1586,7 +1642,7 @@ fn main() {
             set_item_tags
         ])
         .run(tauri::generate_context!())
-        .expect("无法启动拾藏桌面应用");
+        .expect("无法启动CatchLinger桌面应用");
 }
 
 #[cfg(test)]
@@ -1875,26 +1931,26 @@ mod tests {
         let new = root.join("new");
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join(".env.local"), "test secret").unwrap();
-        let db = super::Connection::open(old.join("trove.sqlite3")).unwrap();
-        db.execute_batch("CREATE TABLE test (value TEXT); INSERT INTO test VALUES ('existing');")
+        let db = super::Connection::open(old.join("previous.sqlite3")).unwrap();
+        db.execute_batch("CREATE TABLE items (value TEXT); INSERT INTO items VALUES ('existing');")
             .unwrap();
         super::migrate_windows_data(&old, &new).unwrap();
         assert_eq!(
             std::fs::read_to_string(new.join(".env.local")).unwrap(),
             "test secret"
         );
-        let copied = super::Connection::open(new.join("trove.sqlite3")).unwrap();
+        let copied = super::Connection::open(new.join("catchlinger.sqlite3")).unwrap();
         assert_eq!(
             copied
-                .query_row("SELECT value FROM test", [], |row| row.get::<_, String>(0))
+                .query_row("SELECT value FROM items", [], |row| row.get::<_, String>(0))
                 .unwrap(),
             "existing"
         );
-        copied.execute("UPDATE test SET value = 'new'", []).unwrap();
+        copied.execute("UPDATE items SET value = 'new'", []).unwrap();
         super::migrate_windows_data(&old, &new).unwrap();
         assert_eq!(
             copied
-                .query_row("SELECT value FROM test", [], |row| row.get::<_, String>(0))
+                .query_row("SELECT value FROM items", [], |row| row.get::<_, String>(0))
                 .unwrap(),
             "new"
         );

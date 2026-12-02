@@ -18,7 +18,8 @@ jobs:
         shell: pwsh
         run: |
           $archive = Join-Path $env:GITHUB_WORKSPACE 'catchlinger-extension.zip'
-          Compress-Archive -Path 'extension/*' -DestinationPath $archive -Force
+          $files = @('manifest.json', 'background.js', 'capture-page.js', 'prepare-page.js', 'icon16.png', 'icon48.png', 'icon128.png') | ForEach-Object { Join-Path 'extension' $_ }
+          Compress-Archive -Path $files -DestinationPath $archive -Force
 
       - name: Publish release asset
         shell: pwsh

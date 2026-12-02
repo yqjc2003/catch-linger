@@ -23,3 +23,6 @@ next-env.d.ts
 coverage/
 src-tauri/target/
 src-tauri/gen/
+
+# Browser extension signing key (keep private)
+extension/*.pem

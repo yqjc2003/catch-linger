@@ -47,7 +47,7 @@ try {
   if (JSON.parse(duplicate.content[0].text).status !== 'exists') throw new Error('重复收录保护失败');
   const search = await call({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'catchlinger_search', arguments: { query: '独立收录测试' } } });
   if (search.isError || !search.content[0].text.includes('独立收录测试')) throw new Error('独立搜索失败');
-  const db = new DatabaseSync(join(temporary, 'trove.sqlite3'), { readOnly: true });
+  const db = new DatabaseSync(join(temporary, 'catchlinger.sqlite3'), { readOnly: true });
   const row = db.prepare('SELECT title, body FROM items WHERE url = ?').get(url); db.close();
   if (row?.title !== '独立收录测试' || !String(row.body).includes('隔离测试正文')) throw new Error('数据未保存到本地数据库');
   child.stdin.end();

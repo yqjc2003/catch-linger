@@ -411,20 +411,6 @@ fn is_protection_error(error: &str) -> bool {
         .any(|marker| error.contains(marker))
 }
 
-fn url_only_source(raw_url: &str, error: &str) -> Source {
-    Source {
-        deleted: false,
-        title: raw_url.trim().chars().take(500).collect(),
-        body: String::new(),
-        content_type: content_kind::detect(raw_url),
-        warning: Some(format!(
-            "{error}；未获取原文，已改为直接向 AI 询问链接用途。"
-        )),
-        images: vec![],
-        incomplete: true,
-    }
-}
-
 async fn fetch_html(raw_url: &str, allow_partial: bool) -> Result<String, String> {
     let (html, _) = fetch_html_with_url(raw_url, allow_partial).await?;
     reject_protection_page(&html)?;
@@ -632,6 +618,10 @@ pub async fn fetch_source(
     fetch_source_with_fallback(app, raw_url, browser, false).await
 }
 
+pub async fn fetch_public_source(app: &tauri::AppHandle, raw_url: &str) -> Result<Source, String> {
+    fetch_source_with_fallback(app, raw_url, false, true).await
+}
+
 async fn fetch_source_with_fallback(
     app: &tauri::AppHandle,
     raw_url: &str,
@@ -642,7 +632,10 @@ async fn fetch_source_with_fallback(
         match fetch_source_http(raw_url).await {
             Ok(source) => return Ok(source),
             Err(error) if summarize_blocked_url && is_protection_error(&error) => {
-                return Ok(url_only_source(raw_url, &error));
+                return Err(format!("{error}；请在浏览器中打开并使用插件收录。"))
+            }
+            Err(error) if summarize_blocked_url && error.contains("网页请求失败：404") => {
+                return Err(format!("{error}；页面可能不存在，可手工保存链接。"))
             }
             Err(_) => {}
         }
@@ -651,10 +644,20 @@ async fn fetch_source_with_fallback(
         Ok(crate::browser_capture::Capture::Page(page)) => page,
         Ok(crate::browser_capture::Capture::Deleted) => return Ok(Source::deleted()),
         Err(error) if summarize_blocked_url && is_protection_error(&error) => {
-            return Ok(url_only_source(raw_url, &error));
+            return Err(format!("{error}；请在浏览器中打开并使用插件收录。"))
         }
         Err(error) => return Err(error),
     };
+    source_from_page(page).await
+}
+
+pub async fn source_from_page(page: crate::browser_capture::Page) -> Result<Source, String> {
+    if page.html.len() > 2 * 1024 * 1024
+        || page.metadata.len() > 384_000
+        || page.text.len() > 24_000
+    {
+        return Err("页面内容超过大小限制".into());
+    }
     let html = format!(
         "<title>{}</title>{}{}",
         page.title.replace('&', "&amp;").replace('<', "&lt;"),
@@ -663,6 +666,13 @@ async fn fetch_source_with_fallback(
     );
     let mut source = web_source(&html, &page.url, Some(&page.text))?;
     archive_article_images(&mut source, &page.url).await;
+    if page.incomplete {
+        source.incomplete = true;
+        source.warning = Some(format!(
+            "{}页面滚动加载未完成，收录内容可能不完整。",
+            source.warning.unwrap_or_default()
+        ));
+    }
     Ok(source)
 }
 
@@ -929,17 +939,6 @@ async fn call_ai(
     serde_json::from_str(content).map_err(|_| "AI 返回的摘要或标签格式无效".into())
 }
 
-fn build_url_summary_request(model: &str, raw_url: &str) -> serde_json::Value {
-    json!({
-        "model": model,
-        "max_tokens": 1024,
-        "messages": [{"role": "user", "content": format!(
-            "{} 这个网页是干什么的？请用100字总结，只返回总结内容，不要提示，不要补充",
-            raw_url.trim()
-        )}]
-    })
-}
-
 pub async fn analyze(
     app: &tauri::AppHandle,
     raw_url: &str,
@@ -950,6 +949,17 @@ pub async fn analyze(
     browser: bool,
 ) -> Result<Analysis, String> {
     let source = fetch_source_with_fallback(app, raw_url, browser, true).await?;
+    analyze_source(source, raw_url, api_url, model, key, available_tags).await
+}
+
+pub async fn analyze_source(
+    source: Source,
+    _raw_url: &str,
+    api_url: &str,
+    model: &str,
+    key: &str,
+    available_tags: &[String],
+) -> Result<Analysis, String> {
     if source.deleted {
         return Ok(Analysis::deleted());
     }
@@ -965,6 +975,22 @@ pub async fn analyze(
     } = source;
     let text = if body.trim().is_empty() {
         "未获取到页面介绍，请仅依据标题说明信息有限，不要推测内容。".to_string()
+    } else if body.chars().count() > 18000 {
+        let chars: Vec<char> = body.chars().collect();
+        let mut excerpts = Vec::new();
+        for start in [
+            0,
+            chars.len() / 3,
+            chars.len() * 2 / 3,
+            chars.len().saturating_sub(4500),
+        ] {
+            excerpts.push(
+                chars[start..(start + 4500).min(chars.len())]
+                    .iter()
+                    .collect::<String>(),
+            );
+        }
+        excerpts.join("\n\n…\n\n")
     } else {
         body.chars().take(18000).collect::<String>()
     };
@@ -974,11 +1000,20 @@ pub async fn analyze(
     if content_type.is_link_only() {
         body.clear();
     }
-    let request = if url_only {
-        build_url_summary_request(model, raw_url)
-    } else {
-        build_ai_request(model, &title, &text, available_tags, format_markdown)
-    };
+    if url_only {
+        return Ok(Analysis {
+            deleted: false,
+            title,
+            summary: String::new(),
+            tags: vec![],
+            body,
+            content_type,
+            warning,
+            images,
+            source_incomplete: true,
+        });
+    }
+    let request = build_ai_request(model, &title, &text, available_tags, format_markdown);
     let ai_client = reqwest::Client::builder()
         .timeout(Duration::from_secs(45))
         .redirect(reqwest::redirect::Policy::none())
@@ -1044,7 +1079,7 @@ pub async fn analyze(
         }
     } else if !url_only && content_type == ContentKind::Article {
         warning = Some(format!(
-            "{}正文较长，已保留本地转换的完整 Markdown；AI 仅分析前 18000 个字符。",
+            "{}正文较长，已保留本地转换的完整 Markdown；AI 分析了正文中的部分片段。",
             warning.unwrap_or_default()
         ));
     }
@@ -1130,57 +1165,32 @@ mod tests {
     }
 
     #[test]
-    fn blocked_url_prompt_keeps_complete_query_and_requests_only_plain_summary() {
-        let url = "https://mp.weixin.qq.com/s?__biz=abc==&mid=2247487474&exportkey=Acn%2Bs";
-        let request = build_url_summary_request("model", url);
-        assert_eq!(
-            request["messages"][0]["content"],
-            format!("{url} 这个网页是干什么的？请用100字总结，只返回总结内容，不要提示，不要补充")
-        );
-        assert!(request.get("response_format").is_none());
-        let source = url_only_source(url, "网页请求失败：403");
-        assert!(source.body.is_empty());
-        assert!(source.images.is_empty());
-        assert!(source.incomplete);
-    }
-
-    #[test]
-    fn blocked_http_page_can_be_summarized_by_plain_text_ai_response() {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
-            for (status, body) in [
-                ("403 Forbidden", "Access denied".to_string()),
-                ("200 OK", json!({"choices":[{"message":{"content":"免费查询 Steam 游戏价格历史和在线人数。"}}]}).to_string()),
-            ] {
-                let (mut stream, _) = listener.accept().unwrap();
-                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-                let mut request = [0; 16384];
-                let size = stream.read(&mut request).unwrap();
-                assert!(size > 0);
-                write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-            }
-        });
-        tokio::runtime::Builder::new_current_thread()
+    fn missing_page_content_does_not_call_ai() {
+        let source = Source {
+            deleted: false,
+            title: "https://example.com/".into(),
+            body: String::new(),
+            content_type: ContentKind::Website,
+            warning: None,
+            images: vec![],
+            incomplete: true,
+        };
+        let result = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap()
-            .block_on(async {
-                let error = fetch_source_http(&base).await.err().unwrap();
-                assert!(is_protection_error(&error));
-                let source = url_only_source(&base, &error);
-                let request = build_url_summary_request("test", &base);
-                let client = reqwest::Client::builder()
-                    .timeout(Duration::from_secs(5))
-                    .build()
-                    .unwrap();
-                let result = call_ai(&client, &base, "test-key", &request).await.unwrap();
-                assert_eq!(result.summary, "免费查询 Steam 游戏价格历史和在线人数。");
-                assert!(result.tags.is_empty());
-                assert!(source.body.is_empty());
-            });
-        server.join().unwrap();
+            .block_on(analyze_source(
+                source,
+                "https://example.com/",
+                "http://invalid",
+                "model",
+                "key",
+                &[],
+            ))
+            .unwrap();
+        assert!(result.summary.is_empty());
+        assert!(result.tags.is_empty());
+        assert!(result.source_incomplete);
     }
 
     #[test]

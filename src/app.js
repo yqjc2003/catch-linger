@@ -4,6 +4,17 @@ import { measureReadingText, estimateReadingProgress } from './reading-estimate.
 import { countTagItems, matchesLibraryView, toggleTag } from './library-filter.mjs';
 
 const { invoke } = window.__TAURI__.core;
+document.querySelector('#open-extension').addEventListener('click', () => {
+  document.querySelector('#settings-menu').open = false;
+  document.querySelector('#extension-dialog').showModal();
+});
+document.querySelector('#close-extension').addEventListener('click', () => document.querySelector('#extension-dialog').close());
+async function exportExtension(format) {
+  const status = document.querySelector('#extension-status');
+  try { const path = await invoke('export_browser_extension', { format }); if (path) status.textContent = `插件包已保存：${path}`; }
+  catch (error) { status.textContent = `导出失败：${error}`; }
+}
+document.querySelector('#export-extension').addEventListener('click', () => exportExtension('zip'));
 function snapshotLocalStorage() {
   const snapshot = {};
   for (let i = 0; i < localStorage.length; i++) {
@@ -430,6 +441,11 @@ async function analyzeUrl() {
   if (analyzeButton.disabled) return;
   const url = form.elements.url.value.trim();
   if (!url || !form.elements.url.reportValidity()) return;
+  const existing = allItems.find(item => item.url === new URL(url).href);
+  if (existing) {
+    message.textContent = '该链接已收录，请在收藏列表中打开已有内容。';
+    return;
+  }
   analyzeButton.disabled = true;
   saveButton.disabled = true;
   const initial = { title: form.elements.title.value, summary: form.elements.summary.value, tags: form.elements.tags.value };

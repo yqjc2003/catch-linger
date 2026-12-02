@@ -21,7 +21,7 @@ try {
   const check = createNetServer();
   await new Promise((resolvePromise, reject) => { check.once('error', reject); check.listen(46917, '127.0.0.1', resolvePromise); });
   await new Promise((resolvePromise) => check.close(resolvePromise));
-  const db = new DatabaseSync(join(temporary, 'trove.sqlite3'));
+  const db = new DatabaseSync(join(temporary, 'catchlinger.sqlite3'));
   db.exec("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO settings VALUES ('mcp_enabled', '1');");
   db.close();
   fixture = createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end('<title>本地联调文章</title><article><h1>本地联调文章</h1><p>隔离测试正文。</p></article>'); });
@@ -70,7 +70,7 @@ try {
   const url = `http://127.0.0.1:${address.port}/article`;
   const [first, second] = await capture([url, url]);
   if (first.status !== 'created' || second.status !== 'exists') throw new Error('MCP 收录或重复保护失败。');
-  const verify = new DatabaseSync(join(temporary, 'trove.sqlite3'), { readOnly: true });
+  const verify = new DatabaseSync(join(temporary, 'catchlinger.sqlite3'), { readOnly: true });
   const row = verify.prepare('SELECT title, body FROM items WHERE url = ?').get(url);
   verify.close();
   if (row?.title !== '本地联调文章' || !String(row.body).includes('隔离测试正文')) throw new Error('正文没有正确保存到隔离数据库。');

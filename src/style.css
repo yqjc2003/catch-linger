@@ -56,8 +56,9 @@ button:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus
 .tag-filter.active { border-radius: 11px; }
 .tag-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .tag-count { flex: none; color: #9ba39e; font-size: 10px; white-space: nowrap; }
-.sidebar-foot { margin: auto 0 12px; padding-top: 36px; }
-.library-content { min-width: 0; overflow-y: auto; border-right: 1px solid var(--rule); }
+.sidebar-foot { margin: auto 0 8px; padding-top: 4px; }
+.library-content { min-width: 0; overflow-y: auto; border-right: 1px solid var(--rule); scrollbar-width: none; }
+.library-content::-webkit-scrollbar { display: none; }
 .library-toolbar { min-height: 67px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px 0 22px; border-bottom: 1px solid var(--rule); }
 .list-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .list-title h1 { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }

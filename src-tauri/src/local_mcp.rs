@@ -103,6 +103,8 @@ async fn authorize(request: Request<axum::body::Body>, next: Next) -> Result<Res
 struct CaptureUrl {
     /// The HTTP(S) page URL to save locally.
     url: String,
+    /// Optional page content collected from the user's active browser tab.
+    page: Option<crate::browser_capture::Page>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -164,7 +166,28 @@ impl LocalServer {
                 serde_json::json!({"url": normalized, "status": "exists"}).to_string(),
             )]));
         }
-        let result = crate::analyze_url(self.app.clone(), normalized.clone()).await;
+        let result = if let Some(page) = args.page {
+            if page.url != normalized {
+                return Err(rmcp::ErrorData::invalid_params("页面地址已改变，请重新收录", None));
+            }
+            let source = crate::analysis::source_from_page(page).await
+                .map_err(|message| rmcp::ErrorData::invalid_params(message, None))?;
+            let key = crate::read_key(&self.app).map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+            if key.is_empty() {
+                crate::analyze_without_ai(source)
+            } else {
+                let settings = crate::get_ai_settings(self.app.clone()).map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+                let tags = crate::list_desktop_tags_in_db(&database(&self.app).map_err(|message| rmcp::ErrorData::internal_error(message, None))?).map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+                let mut result = crate::analysis::analyze_source(source, &normalized, &settings.api_url, &settings.model, &key, &tags).await;
+                if let Ok(data) = &mut result {
+                    let current = crate::list_desktop_tags_in_db(&database(&self.app).map_err(|message| rmcp::ErrorData::internal_error(message, None))?).map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+                    data.tags = crate::analysis::select_existing_tags(&data.tags, &current);
+                }
+                result
+            }
+        } else {
+            crate::analyze_url(self.app.clone(), normalized.clone()).await
+        };
         let (title, summary, tags, body, warning, images, incomplete, content_type) = match result {
             Ok(data) => (
                 data.title,
@@ -316,7 +339,7 @@ fn start(app: &tauri::AppHandle) -> Result<(), String> {
             rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default(),
         ),
         rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default()
-            .with_max_request_body_bytes(64 * 1024)
+            .with_max_request_body_bytes(4 * 1024 * 1024)
             .with_legacy_session_mode(false)
             .with_json_response(true),
     );

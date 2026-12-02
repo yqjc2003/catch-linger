@@ -65,7 +65,7 @@ try {
   const portalUrl = url.replace('/start', '/resources');
   const portal = await call('tools/call', { name: 'catchlinger_save', arguments: { url: portalUrl } });
   if (portal.isError) throw new Error(JSON.stringify(portal));
-  const db = new DatabaseSync(join(temporary, 'trove.sqlite3'), { readOnly: true });
+  const db = new DatabaseSync(join(temporary, 'catchlinger.sqlite3'), { readOnly: true });
   const item = db.prepare('SELECT title, body, summary, content_type FROM items WHERE url = ?');
   const row = item.get(url);
   const portalRow = item.get(portalUrl); db.close();

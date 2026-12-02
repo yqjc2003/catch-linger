@@ -2,13 +2,17 @@ use serde::Deserialize;
 use std::time::{Duration, Instant};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
-#[derive(Deserialize)]
+use rmcp::schemars;
+
+#[derive(Deserialize, schemars::JsonSchema)]
 pub struct Page {
     pub title: String,
     pub html: String,
     pub url: String,
     pub text: String,
     pub metadata: String,
+    #[serde(default)]
+    pub incomplete: bool,
 }
 
 pub enum Capture {
