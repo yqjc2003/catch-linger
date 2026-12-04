@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="CatchLinger 是一款本地优先的收藏与阅读应用。收下值得留意的内容，留一点时间慢慢读。">
   <meta name="theme-color" content="#f6f3eb">
+  <link rel="icon" type="image/png" href="icon.png">
   <title>CatchLinger — 收下值得停留的内容</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="header wrap">
-    <a class="brand" href="#top"><strong>CatchLinger</strong><span>Catch and Linger</span></a>
+    <a class="brand brand-with-icon" href="#top"><img src="icon.png" alt="" width="42" height="42"><span class="brand-text"><strong>CatchLinger</strong><span>Catch and Linger</span></span></a>
     <nav aria-label="页面导航"><a href="#features">功能</a><a href="#local">本地优先</a><a class="github-link" href="https://github.com/yqjc2003/catch-linger" aria-label="在 GitHub 上查看项目并点 Star"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.53v-2.15c-3.09.67-3.74-1.31-3.74-1.31-.5-1.28-1.23-1.62-1.23-1.62-1.01-.69.08-.68.08-.68 1.11.08 1.7 1.14 1.7 1.14.99 1.69 2.59 1.2 3.22.92.1-.72.39-1.2.7-1.48-2.47-.28-5.07-1.24-5.07-5.5 0-1.22.44-2.21 1.14-2.99-.11-.28-.49-1.42.11-2.95 0 0 .93-.3 3.05 1.14a10.6 10.6 0 0 1 5.55 0c2.12-1.44 3.05-1.14 3.05-1.14.6 1.53.22 2.67.11 2.95.71.78 1.14 1.77 1.14 2.99 0 4.27-2.6 5.21-5.08 5.49.4.34.75 1.02.75 2.06V22c0 .29.2.64.77.53A11.1 11.1 0 0 0 12 .9Z"/></svg><span>GitHub</span></a></nav>
   </header>
   <main id="top">
@@ -24,9 +25,10 @@
     </section>
     <section class="intro wrap" id="features"><div><p class="eyebrow">COLLECT, READ, REFLECT</p><h2>从收藏开始，<br>让阅读继续。</h2></div><p>不只是把链接放进列表。把想读的内容收在一起，在舒适的阅读空间里停留，再把有价值的想法留下。</p></section>
     <section class="features wrap" aria-label="产品功能"><article><span class="feature-icon">＋</span><h3>收录所见</h3><p>保存文章、视频链接和代码库，也可以写下 Markdown 笔记。遇见有意思的内容，先收好。</p></article><article><span class="feature-icon">▤</span><h3>专注阅读</h3><p>阅读保存的正文与本地图片，调整字体和背景。阅读位置会自动记录，回来时接着读。</p></article><article><span class="feature-icon">✎</span><h3>整理思考</h3><p>用标签、喜欢和归档整理收藏。选中文字添加批注，让阅读时的想法也有地方安放。</p></article></section>
-    <section class="local" id="local"><div class="wrap local-grid"><div><p class="eyebrow">MADE FOR YOUR OWN SPACE</p><h2>你的收藏，<br>留在你的电脑里。</h2></div><div><p>CatchLinger 是本地优先的桌面应用。收藏保存在本机 SQLite 中，无需在线账号；已保存的正文和本地图片也可以离线阅读。</p><p>需要更多帮助时，可自行配置兼容的 AI 服务生成摘要，也可以通过本地 MCP 和浏览器扩展收录链接。</p><a class="underlink" href="https://github.com/yqjc2003/catch-linger/blob/main/README.zh-CN.md">阅读项目文档</a></div></div></section>
+    <section class="capture wrap" aria-labelledby="capture-heading"><div class="capture-heading"><p class="eyebrow">SAVE FROM WHERE YOU ARE</p><h2 id="capture-heading">想收藏的时候，<br>不必打断正在做的事。</h2><p>无论正在浏览网页，还是与 Agent 对话，都可以把发现的内容交给 CatchLinger。</p></div><div class="capture-options"><article><div class="capture-symbol" aria-hidden="true">⌘</div><div><h3>浏览器扩展</h3><p>浏览网页时随手收录当前页面。安装桌面应用后，扩展会按需启动本机收录程序。</p><a class="underlink" href="https://github.com/yqjc2003/catch-linger/tree/main/extension">了解浏览器扩展</a></div></article><article><div class="capture-symbol" aria-hidden="true">✳</div><div><h3>Agent Skill 与本地 MCP</h3><p>通过 catch-and-linger Skill 或本地 MCP，让 Agent 帮你把链接收进桌面收藏。</p><a class="underlink" href="https://github.com/yqjc2003/catch-linger/tree/main/skills/catch-and-linger">了解 Agent Skill</a></div></article><p class="capture-note">使用 Skill 收录时，请保持桌面客户端运行并启用本地 MCP 服务。</p></div></section>
+    <section class="local" id="local"><div class="wrap local-grid"><div><p class="eyebrow">MADE FOR YOUR OWN SPACE</p><h2>你的收藏，<br>留在你的电脑里。</h2></div><div><p>CatchLinger 是本地优先的桌面应用。收藏保存在本机 SQLite 中，无需在线账号；已保存的正文和本地图片也可以离线阅读。</p><p>需要更多帮助时，可自行配置兼容的 AI 服务生成摘要，并从已有标签中选择合适的分类。</p><a class="underlink" href="https://github.com/yqjc2003/catch-linger/blob/main/docs/desktop.md">阅读项目文档</a></div></div></section>
     <section class="closing wrap"><p class="eyebrow">CATCH AND LINGER</p><h2>为值得读的内容，<br>留一个位置。</h2><p>从下一篇想收藏的文章开始。</p><a class="button primary" href="https://github.com/yqjc2003/catch-linger/releases/tag/desktop-latest">前往 GitHub 下载</a><p class="caption">在 Release 页面下载 Windows 安装程序</p></section>
   </main>
-  <footer class="footer wrap"><div class="brand"><strong>CatchLinger</strong><span>Catch and Linger</span></div><p>收下，然后慢慢读。</p><a href="https://github.com/yqjc2003/catch-linger">GitHub</a></footer>
+  <footer class="footer wrap"><div class="brand brand-with-icon"><img src="icon.png" alt="" width="36" height="36"><span class="brand-text"><strong>CatchLinger</strong><span>Catch and Linger</span></span></div><p>收下，然后慢慢读。</p><a href="https://github.com/yqjc2003/catch-linger">GitHub</a></footer>
 </body>
 </html>
