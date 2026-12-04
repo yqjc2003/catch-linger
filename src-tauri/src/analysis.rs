@@ -191,7 +191,7 @@ fn has_article_schema(value: &serde_json::Value) -> bool {
 
 fn page_kind(document: &Html, url: &str) -> ContentKind {
     let kind = content_kind::detect(url);
-    if kind.is_link_only() {
+    if kind.is_link_only() || kind == ContentKind::GithubRepo {
         return kind;
     }
     let select = |value| Selector::parse(value).unwrap();
@@ -527,17 +527,33 @@ async fn fetch_github_source(target: GithubTarget) -> Result<Source, String> {
             .ok_or("无法找到此 GitHub 仓库")?;
             let project: serde_json::Value =
                 serde_json::from_str(&response).map_err(|_| "GitHub 仓库资料格式无效")?;
+            let readme = github_api_text(
+                &format!("/repos/{owner}/{repo}/readme"),
+                "application/vnd.github.raw+json",
+            )
+            .await;
+            let (body, warning, incomplete) = match readme {
+                Ok(Some(content)) if !content.trim().is_empty() => (content, None, false),
+                Ok(_) => (
+                    String::new(),
+                    Some("仓库没有可读取的 README，可打开原项目查看。".into()),
+                    true,
+                ),
+                Err(error) => (
+                    String::new(),
+                    Some(format!("读取 README 失败：{error}")),
+                    true,
+                ),
+            };
+            let _ = project;
             Ok(Source {
                 deleted: false,
                 title: format!("{owner}/{repo}"),
-                body: project["description"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
-                content_type: ContentKind::Repo,
-                warning: None,
+                body,
+                content_type: ContentKind::GithubRepo,
+                warning,
                 images: vec![],
-                incomplete: false,
+                incomplete,
             })
         }
         GithubTarget::User(owner) => {
@@ -658,6 +674,13 @@ pub async fn source_from_page(page: crate::browser_capture::Page) -> Result<Sour
     {
         return Err("页面内容超过大小限制".into());
     }
+    if let Some(target) = content_kind::github_target(&page.url) {
+        if let Ok(source) = fetch_github_source(target).await {
+            if !source.incomplete {
+                return Ok(source);
+            }
+        }
+    }
     let html = format!(
         "<title>{}</title>{}{}",
         page.title.replace('&', "&amp;").replace('<', "&lt;"),
@@ -730,6 +753,28 @@ fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Sour
         return Ok(Source::deleted());
     }
     let content_type = page_kind(&document, url);
+    if content_type == ContentKind::GithubRepo {
+        let root = document
+            .select(
+                &Selector::parse("#readme article, #readme .markdown-body, article.markdown-body")
+                    .unwrap(),
+            )
+            .next();
+        let body = root
+            .map(|node| crate::markdown::from_html(&node.html()))
+            .transpose()?
+            .unwrap_or_default();
+        let incomplete = body.trim().is_empty();
+        return Ok(Source {
+            deleted: false,
+            title: extract_link_metadata(html)?.0,
+            body,
+            content_type,
+            warning: incomplete.then(|| "未能读取 README，可打开原项目查看。".into()),
+            images: vec![],
+            incomplete,
+        });
+    }
     if content_type == ContentKind::Article {
         let (title, body) = extract_page(html)?;
         return Ok(Source {
@@ -764,6 +809,8 @@ fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Sour
     let mut context = Vec::new();
     if !description.trim().is_empty() {
         context.push(description);
+    } else if content_type == ContentKind::Video {
+        // Video summaries must come from the video's description, not page chrome.
     } else if let Some(text) = rendered_text {
         let preview: String = text
             .split_whitespace()
@@ -823,6 +870,13 @@ async fn fetch_source_http(raw_url: &str) -> Result<Source, String> {
                 let html = fetch_html(raw_url, true)
                     .await
                     .map_err(|fetch_error| format!("{error}，且无法读取网页简介：{fetch_error}"))?;
+                if content_type == ContentKind::GithubRepo {
+                    let mut source = web_source(&html, raw_url, None)?;
+                    if source.incomplete {
+                        source.warning = Some(format!("{error}；未能读取 README。"));
+                    }
+                    return Ok(source);
+                }
                 let (title, body) = extract_link_metadata(&html)
                     .map_err(|fetch_error| format!("{error}，且无法读取网页简介：{fetch_error}"))?;
                 let warning = Some(format!("{error}；已使用网页简介，内容可能不完整。"));
@@ -1048,7 +1102,11 @@ pub async fn analyze_source(
             });
         }
     };
-    let summary = result.summary.trim().to_string();
+    let summary = if content_type == ContentKind::Video {
+        page_intro.clone()
+    } else {
+        result.summary.trim().to_string()
+    };
     if summary.is_empty() || summary.chars().count() > 2000 {
         warning = Some(format!(
             "{}AI 摘要为空或过长；已保留提取的内容，可手工填写摘要和标签。",
@@ -1346,5 +1404,23 @@ mod tests {
             "<title>视频</title><meta property='og:description' content='第一行&#10;第二行'>";
         let (_, description) = extract_link_metadata(html).unwrap();
         assert_eq!(description, "第一行\n第二行");
+    }
+
+    #[test]
+    fn github_page_uses_readme_and_video_uses_description() {
+        let html = "<title>项目</title><main><p>导航</p><div id='readme'><article><h1>项目说明</h1><p>使用方法</p></article></div></main>";
+        let source = web_source(html, "https://github.com/a/b", None).unwrap();
+        assert_eq!(source.content_type, ContentKind::GithubRepo);
+        assert!(source.body.contains("项目说明"));
+        assert!(source.body.contains("使用方法"));
+        assert!(!source.body.contains("导航"));
+        let video = web_source(
+            "<title>视频</title><meta name='description' content='视频简介'>",
+            "https://www.bilibili.com/video/BV1",
+            None,
+        )
+        .unwrap();
+        assert_eq!(video.page_intro(), "视频简介");
+        assert!(video.content_type.is_link_only());
     }
 }

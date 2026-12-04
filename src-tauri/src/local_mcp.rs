@@ -100,11 +100,11 @@ async fn authorize(request: Request<axum::body::Body>, next: Next) -> Result<Res
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
-struct CaptureUrl {
+pub(crate) struct CaptureUrl {
     /// The HTTP(S) page URL to save locally.
-    url: String,
+    pub(crate) url: String,
     /// Optional page content collected from the user's active browser tab.
-    page: Option<crate::browser_capture::Page>,
+    pub(crate) page: Option<crate::browser_capture::Page>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -131,7 +131,7 @@ impl LocalServer {
     #[tool(
         description = "Save an HTTP(S) URL to the local CatchLinger desktop collection. The desktop app extracts the page and uses its configured AI, if enabled. Existing URLs are left unchanged."
     )]
-    async fn catchlinger_save(
+    pub(crate) async fn catchlinger_save(
         &self,
         Parameters(args): Parameters<CaptureUrl>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {

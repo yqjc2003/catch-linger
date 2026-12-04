@@ -10,6 +10,7 @@ mod content_kind;
 mod export;
 mod local_mcp;
 mod markdown;
+mod native_capture;
 mod stdio_mcp;
 #[allow(dead_code)]
 mod sync_decision;
@@ -92,22 +93,34 @@ fn migrate_windows_data(old: &std::path::Path, new: &std::path::Path) -> Result<
 
 fn migrate_database(sources: &[&std::path::Path], new: &std::path::Path) -> Result<(), String> {
     let new_db = new.join("catchlinger.sqlite3");
-    if new_db.exists() { return Ok(()); }
+    if new_db.exists() {
+        return Ok(());
+    }
     let mut candidates = Vec::new();
     for dir in sources {
-        if !dir.is_dir() { continue; }
+        if !dir.is_dir() {
+            continue;
+        }
         for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
             if path.extension().is_some_and(|ext| ext == "sqlite3") && path != new_db {
-                if let Ok(db) = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) {
+                if let Ok(db) =
+                    Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                {
                     let is_library = db.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'items'", [], |row| row.get::<_, i64>(0)).unwrap_or(0) == 1;
-                    if is_library { candidates.push(path); }
+                    if is_library {
+                        candidates.push(path);
+                    }
                 }
             }
         }
-        if !candidates.is_empty() { break; }
+        if !candidates.is_empty() {
+            break;
+        }
     }
-    if candidates.len() > 1 { return Err("发现多个旧数据库，请保留需要迁移的数据库后重试".into()); }
+    if candidates.len() > 1 {
+        return Err("发现多个旧数据库，请保留需要迁移的数据库后重试".into());
+    }
     if let Some(old_db) = candidates.pop() {
         let temporary = new.join(format!("migration-{}.sqlite3", uuid::Uuid::new_v4()));
         let result: Result<(), String> = (|| {
@@ -1395,7 +1408,7 @@ fn replace_reader_source_in_db(
     // A concurrently edited introduction also takes precedence over this fetch.
     let changed = tx
         .execute(
-            "UPDATE items SET body = ?1, source_note = ?2, title = CASE WHEN title = url OR title = substr(url, 1, 500) OR title = '' THEN ?6 ELSE title END, summary = CASE WHEN summary = ?8 THEN coalesce(?7, summary) ELSE summary END, content_type = ?9 WHERE id = ?3 AND url = ?4 AND body = ?5 AND content_type IN ('', ?10)",
+            "UPDATE items SET body = ?1, source_note = ?2, title = CASE WHEN title = url OR title = substr(url, 1, 500) OR title = '' THEN ?6 ELSE title END, summary = CASE WHEN summary = ?8 THEN coalesce(?7, summary) ELSE summary END, content_type = ?9 WHERE id = ?3 AND url = ?4 AND body = ?5 AND (content_type IN ('', ?10) OR (content_type = 'repo' AND ?10 = 'github_repo'))",
             params![
                 source.body,
                 source.warning.unwrap_or_default(),
@@ -1462,7 +1475,10 @@ fn create_backup(
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
         .filter(|entry| {
-            entry.file_name().to_string_lossy().starts_with("catchlinger-")
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("catchlinger-")
                 && entry.path().extension().is_some_and(|ext| ext == "sqlite3")
         })
         .collect();
@@ -1688,6 +1704,13 @@ async fn export_pdf(app: tauri::AppHandle, id: i64) -> Result<Option<String>, St
 }
 
 fn main() {
+    if native_capture::is_native_executable() {
+        if let Err(error) = native_capture::run() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if stdio_mcp::is_stdio_executable() {
         if let Err(error) = stdio_mcp::run() {
             eprintln!("{error}");
@@ -2064,7 +2087,9 @@ mod tests {
                 .unwrap(),
             "existing"
         );
-        copied.execute("UPDATE items SET value = 'new'", []).unwrap();
+        copied
+            .execute("UPDATE items SET value = 'new'", [])
+            .unwrap();
         super::migrate_windows_data(&old, &new).unwrap();
         assert_eq!(
             copied
@@ -2236,7 +2261,7 @@ mod tests {
         assert_eq!(all.len(), 3);
         assert_eq!(
             all.iter().find(|i| i.id == 7).unwrap().content_type,
-            content_kind::ContentKind::Repo
+            content_kind::ContentKind::GithubRepo
         );
         let note = all.iter().find(|i| i.title == "第一篇").unwrap();
         assert_eq!(note.content_type, content_kind::ContentKind::Note);

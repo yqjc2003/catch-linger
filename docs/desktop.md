@@ -4,7 +4,11 @@
 
 这是 Rust + Tauri 本地客户端。可以配置 OpenAI 兼容的 AI 服务、读取网页标题和正文、生成摘要及最多三个标签，并保存在本地 SQLite。文章正文转换为 Markdown，保留代码、表格和图片，阅读器支持调整字体、字号、文字颜色和背景。WebDAV 同步尚未实现。
 
-「设置 → MCP 设置」可启停仅监听 `127.0.0.1:46917` 的 Streamable HTTP 服务；开启后客户端后续启动时会自动恢复，关闭客户端后服务停止。本机程序无需密钥即可连接。本地 Agent 可使用 `catchlinger_save`、`catchlinger_search` 和 `catchlinger_list_tags`；[Skill](../skills/catch-and-linger/SKILL.md) 与浏览器扩展均通过该服务提交网址。重复收录不会覆盖已有收藏。
+「设置 → MCP 设置」可启停仅监听 `127.0.0.1:46917` 的 Streamable HTTP 服务；开启后客户端后续启动时会自动恢复，关闭客户端后服务停止。本机程序无需密钥即可连接。本地 Agent 可使用 `catchlinger_save`、`catchlinger_search` 和 `catchlinger_list_tags`；[Skill](../skills/catch-and-linger/SKILL.md) 通过该服务提交网址。重复收录不会覆盖已有收藏。
+
+安装 Windows 安装包后，重新下载并加载浏览器插件。插件通过浏览器的 Native Messaging 按需启动本机收录程序，无需打开客户端或启用 MCP。程序使用当前浏览器页面的内容，收录完即退出；页面消息上限为 32 MiB。安装程序为当前 Windows 用户注册 Chrome 和 Edge，卸载时移除注册。已安装旧版插件时请移除旧插件并加载新插件。
+
+也可运行安装目录中的 `cl-native.exe save <HTTP(S)网址>` 收录链接，结果通过标准输出返回 JSON；可通过 `CATCHLINGER_DATA_DIR` 指定绝对路径的数据目录。此方式由程序获取网页，不使用当前浏览器的登录状态。
 
 需要 stdio 方式的 MCP 客户端，可从 MCP 设置中复制 `mcpServers` 配置。`cl-mcp.exe` 由客户端按需启动，直接访问配置中指定的本地数据目录，无需运行CatchLinger主程序或启用 HTTP 服务。生成的配置包含当前应用的数据目录；应用更新或数据目录变更后请重新复制配置。CatchLinger运行时会检测其他进程对数据库的修改并刷新收藏列表。
 

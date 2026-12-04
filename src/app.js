@@ -2,13 +2,39 @@ import { captureReadingPosition, readingScrollTop, waitForReaderImages } from '.
 import { selectionAnchor, imageAnchor, findAnnotation, annotationsAtPoint, annotationPopoverPosition } from './annotation-anchor.mjs';
 import { measureReadingText, estimateReadingProgress } from './reading-estimate.mjs';
 import { countTagItems, matchesLibraryView, toggleTag } from './library-filter.mjs';
+import { isBackupProvider, initialBackupProvider, canSyncBackup } from './backup-provider.mjs';
+import { initColumnResize } from './column-resize.mjs';
+
+initColumnResize(document.querySelector('.workspace'));
 
 const { invoke } = window.__TAURI__.core;
-const cloudAuthDialog = document.querySelector('#cloud-auth-dialog');
 const cloudAuthForm = document.querySelector('#cloud-auth-form');
+const backupDialog = document.querySelector('#backup-dialog');
 let baiduAuthorizationUrl = '';
 let cloudSyncReady = false;
 let cloudSyncRunning = false;
+let cloudSyncTimer = null;
+let savedBackupProvider = null;
+try { savedBackupProvider = localStorage.getItem('backup-provider'); } catch { /* 默认使用手工备份 */ }
+let backupProviderChosen = isBackupProvider(savedBackupProvider);
+if (backupProviderChosen) document.querySelector(`input[name="backup-provider"][value="${savedBackupProvider}"]`).checked = true;
+function updateBackupProvider() {
+  const selected = document.querySelector('input[name="backup-provider"]:checked')?.value || 'manual';
+  document.querySelector('#backup-form').hidden = selected !== 'manual';
+  cloudAuthForm.hidden = selected !== 'baidu';
+  document.querySelector('#baidu-provider-state').textContent = cloudSyncReady ? (selected === 'baidu' ? '已连接 · 每小时自动同步' : '已连接 · 当前未启用') : '连接后自动同步';
+  document.querySelector('#baidu-provider-badge').textContent = cloudSyncReady ? '已连接' : '未连接';
+  document.querySelector('#baidu-provider-badge').classList.toggle('is-connected', cloudSyncReady);
+  document.querySelector('#cloud-authorize').textContent = cloudSyncReady ? '重新连接' : '连接百度网盘';
+  document.querySelector('#cloud-upload').disabled = !cloudSyncReady || cloudSyncRunning;
+}
+document.querySelectorAll('input[name="backup-provider"]').forEach((radio) => radio.addEventListener('change', () => {
+  backupProviderChosen = true;
+  try { localStorage.setItem('backup-provider', radio.value); } catch { /* 当前会话仍可使用 */ }
+  updateBackupProvider();
+  if (radio.value !== 'baidu') { clearTimeout(cloudSyncTimer); cloudSyncTimer = null; }
+  if (radio.value === 'baidu' && cloudSyncReady) runCloudSync();
+}));
 window.__TAURI__.event.listen('baidu-sync-progress', ({ payload }) => {
   if (!cloudSyncRunning) return;
   const progress = document.querySelector('#cloud-progress');
@@ -23,7 +49,9 @@ window.__TAURI__.event.listen('baidu-sync-progress', ({ payload }) => {
   }
 });
 async function runCloudSync() {
-  if (!cloudSyncReady || cloudSyncRunning) return;
+  if (!canSyncBackup(document.querySelector('input[name="backup-provider"]:checked')?.value, cloudSyncReady, cloudSyncRunning)) return;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = null;
   cloudSyncRunning = true;
   const status = document.querySelector('#cloud-auth-status');
   const button = document.querySelector('#cloud-upload');
@@ -34,35 +62,32 @@ async function runCloudSync() {
   status.textContent = '正在比较本地和云端备份…';
   try { status.textContent = await invoke('baidu_upload_snapshot', { localStorage: snapshotLocalStorage() }); }
   catch (error) { status.textContent = `同步失败：${error}`; libraryMessage.textContent = status.textContent; }
-  finally { cloudSyncRunning = false; button.disabled = !cloudSyncReady; document.querySelector('#cloud-progress-container').hidden = true; }
+  finally {
+    cloudSyncRunning = false;
+    button.disabled = !cloudSyncReady;
+    document.querySelector('#cloud-progress-container').hidden = true;
+    if (canSyncBackup(document.querySelector('input[name="backup-provider"]:checked')?.value, cloudSyncReady, false)) {
+      cloudSyncTimer = setTimeout(runCloudSync, 60 * 60 * 1000);
+    }
+  }
 }
-setInterval(() => { if (cloudSyncReady) runCloudSync(); }, 5 * 60 * 1000);
 window.__TAURI__.event.listen('baidu-authorization-result', (event) => {
   const status = document.querySelector('#cloud-auth-status');
   if (event.payload === 'ok') {
     cloudSyncReady = true;
+    updateBackupProvider();
     document.querySelector('#cloud-upload').disabled = false;
     document.querySelector('#cloud-auth-step').hidden = true;
     status.textContent = '授权成功，正在同步。';
     runCloudSync();
   } else { status.textContent = `授权失败：${event.payload}`; }
 });
-document.querySelector('#open-cloud-auth').addEventListener('click', () => {
-  document.querySelector('#settings-menu').open = false;
-  document.querySelector('#backup-dialog').close();
-  document.querySelector('#cloud-upload').disabled = !cloudSyncReady || cloudSyncRunning;
-  cloudAuthDialog.showModal();
-});
-document.querySelector('#close-cloud-auth').addEventListener('click', () => cloudAuthDialog.close());
-cloudAuthDialog.addEventListener('close', () => {
-  cloudAuthForm.reset();
-  baiduAuthorizationUrl = '';
-  document.querySelector('#cloud-auth-step').hidden = true;
-  if (!cloudSyncRunning) document.querySelector('#cloud-auth-status').textContent = '';
-});
 cloudAuthForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   cloudSyncReady = false;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = null;
+  updateBackupProvider();
   document.querySelector('#cloud-upload').disabled = true;
   const status = document.querySelector('#cloud-auth-status');
   const button = cloudAuthForm.querySelector('[type=submit]');
@@ -82,7 +107,7 @@ document.querySelector('#cloud-auth-external').addEventListener('click', async (
 });
 document.querySelector('#cloud-auth-finish').addEventListener('click', async () => {
   const status = document.querySelector('#cloud-auth-status');
-  try { await invoke('baidu_finish_authorization', { callbackUrl: document.querySelector('#cloud-callback').value }); document.querySelector('#cloud-callback').value = ''; cloudSyncReady = true; status.textContent = '授权成功，正在同步。'; await runCloudSync(); }
+  try { await invoke('baidu_finish_authorization', { callbackUrl: document.querySelector('#cloud-callback').value }); document.querySelector('#cloud-callback').value = ''; cloudSyncReady = true; updateBackupProvider(); document.querySelector('#cloud-auth-step').hidden = true; status.textContent = '授权成功，正在同步。'; await runCloudSync(); }
   catch (error) { status.textContent = String(error); }
 });
 document.querySelector('#cloud-upload').addEventListener('click', runCloudSync);
@@ -121,9 +146,11 @@ document.querySelector('#backup-now').addEventListener('click', () => {
   document.querySelector('#backup-message').textContent = '';
   document.querySelector('#backup-message').hidden = true;
   document.querySelector('#backup-result').hidden = true;
-  document.querySelector('#backup-dialog').showModal();
+  if (!backupProviderChosen) document.querySelector(`input[name="backup-provider"][value="${initialBackupProvider(savedBackupProvider, cloudSyncReady)}"]`).checked = true;
+  updateBackupProvider();
+  backupDialog.showModal();
 });
-document.querySelector('#close-backup').addEventListener('click', () => document.querySelector('#backup-dialog').close());
+document.querySelector('#close-backup').addEventListener('click', () => backupDialog.close());
 document.querySelector('#restore-backup').addEventListener('click', async (event) => {
   if (!window.confirm('还原会替换当前收藏和阅读设置。应用会先保存一份当前数据，是否继续？')) return;
   const button = event.currentTarget;
@@ -262,7 +289,7 @@ tagToggle.addEventListener('click', () => setTagsExpanded(tagToggle.getAttribute
 let editingItem = null;
 let editingTag = null;
 let availableTags = [];
-document.querySelector('#open-add').addEventListener('click', () => addDialog.showModal());
+document.querySelector('#open-add').addEventListener('click', () => { renderTagChoices(form.elements.tags, document.querySelector('#add-tag-choices')); addDialog.showModal(); });
 document.querySelector('#close-add').addEventListener('click', () => addDialog.close());
 document.querySelector('#add-tag').addEventListener('click', () => {
   tagSortMenu.open = false;
@@ -333,9 +360,8 @@ document.addEventListener('click', (event) => {
 function parsedTags(value) {
   return value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean);
 }
-function renderTagChoices() {
-  const selected = parsedTags(editTagsInput.value);
-  const choices = document.querySelector('#edit-tag-choices');
+function renderTagChoices(input = editTagsInput, choices = document.querySelector('#edit-tag-choices')) {
+  const selected = parsedTags(input.value);
   choices.replaceChildren();
   const tags = [...availableTags];
   for (const tag of selected) {
@@ -347,15 +373,17 @@ function renderTagChoices() {
     button.type = 'button'; button.textContent = tag; button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
     button.addEventListener('click', () => {
-      const current = parsedTags(editTagsInput.value);
+      const current = parsedTags(input.value);
       const exists = current.some((candidate) => candidate.toLowerCase() === tag.toLowerCase());
-      editTagsInput.value = (exists ? current.filter((candidate) => candidate.toLowerCase() !== tag.toLowerCase()) : [...current, tag]).join(', ');
-      renderTagChoices();
+      input.value = (exists ? current.filter((candidate) => candidate.toLowerCase() !== tag.toLowerCase()) : [...current, tag]).join(', ');
+      renderTagChoices(input, choices);
+      [...choices.children].find((choice) => choice.textContent === tag)?.focus();
     });
     choices.append(button);
   }
 }
-editTagsInput.addEventListener('input', renderTagChoices);
+editTagsInput.addEventListener('input', () => renderTagChoices());
+form.elements.tags.addEventListener('input', () => renderTagChoices(form.elements.tags, document.querySelector('#add-tag-choices')));
 async function openTagEditor(item) {
   if (!mayLeaveReaderEditor()) return;
   if (readerEditing) await leaveReaderEditor();
@@ -519,8 +547,9 @@ const contentHints = {
   article: '将读取网页来判断类型。文章提取正文，其他网站只生成简介。',
   website: '已识别为网站，仅保存标题、链接和简介。',
   repo: '识别为代码仓库：根据公开项目信息生成简介。',
+  github_repo: '识别为 GitHub 项目：保存 README 正文并生成简介。',
   profile: '识别为 GitHub 用户：根据公开资料生成简介。',
-  video: '识别为视频：读取公开介绍并交给已配置的 AI 服务分析。',
+  video: '识别为视频：保存视频简介，正文页提供观看入口。',
 };
 async function showContentKind(url) {
   const version = ++classificationVersion;
@@ -555,7 +584,10 @@ async function analyzeUrl() {
     if (form.elements.mode.value !== 'link' || form.elements.url.value.trim() !== url) return;
     if (form.elements.title.value === initial.title) form.elements.title.value = result.title;
     if (form.elements.summary.value === initial.summary) form.elements.summary.value = result.summary;
-    if (form.elements.tags.value === initial.tags) form.elements.tags.value = result.tags.join(', ');
+    if (!initial.tags.trim() && form.elements.tags.value === initial.tags) {
+      form.elements.tags.value = result.tags.join(', ');
+      renderTagChoices(form.elements.tags, document.querySelector('#add-tag-choices'));
+    }
     pendingBody = result.body;
     pendingSourceNote = result.warning || '';
     pendingImages = result.images || [];
@@ -590,6 +622,7 @@ form.elements.url.addEventListener('input', () => {
     form.elements.title.value = '';
     form.elements.summary.value = '';
     form.elements.tags.value = '';
+    renderTagChoices(form.elements.tags, document.querySelector('#add-tag-choices'));
     pendingBody = '';
     pendingSourceNote = '';
     pendingImages = [];
@@ -615,6 +648,7 @@ async function refresh() {
   allItems = result;
   allNotes = notes;
   availableTags = tags;
+  if (addDialog.open) renderTagChoices(form.elements.tags, document.querySelector('#add-tag-choices'));
   renderItems();
 }
 let allItems = [];
@@ -778,7 +812,7 @@ function renderItems() {
     title.title = item.title;
     title.addEventListener('click', () => openReader(item));
     const url = document.createElement('small'); url.className = 'item-source';
-    const type = item.content_type === 'profile' ? 'repo' : item.content_type;
+    const type = ['profile', 'github_repo'].includes(item.content_type) ? 'repo' : item.content_type;
     const icons = { article: ['文章链接', 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6'], website: ['网站链接', 'M4 5h16v14H4z M4 9h16 M7 7h.1'], video: ['视频链接', 'M3 5h18v14H3z M10 9l5 3-5 3z'], repo: ['代码库', 'M5 3h13v18H5z M8 3v18 M11 8l-2 2 2 2 M14 8l2 2-2 2'], note: ['笔记文章', 'M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5'] };
     const [label, path] = icons[type] || icons.article;
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -861,7 +895,7 @@ form.addEventListener('submit', async (event) => {
 refreshSettings().catch((error) => { showSettingsFeedback('settings', String(error)); });
 refresh().catch((error) => { libraryMessage.textContent = String(error); });
 invoke('baidu_session_status').then((ready) => {
-  if (ready) { cloudSyncReady = true; runCloudSync(); }
+  if (ready) { cloudSyncReady = true; if (!backupProviderChosen) document.querySelector(`input[name="backup-provider"][value="${initialBackupProvider(savedBackupProvider, ready)}"]`).checked = true; updateBackupProvider(); runCloudSync(); }
 }).catch((error) => { libraryMessage.textContent = `无法恢复百度授权：${error}`; });
 window.__TAURI__.event.listen('collection-changed', () => { refresh().catch((error) => { libraryMessage.textContent = String(error); }); });
 window.addEventListener('focus', () => { refresh().catch((error) => { libraryMessage.textContent = String(error); }); });

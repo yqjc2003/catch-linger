@@ -133,24 +133,29 @@ fn report_progress(app: &tauri::AppHandle, message: &str, percent: Option<u8>) {
     let _ = app.emit("baidu-sync-progress", SyncProgress { message: message.into(), percent });
 }
 
-async fn upload_bytes(app: &tauri::AppHandle, client: &reqwest::Client, token: &str, remote: &str, bytes: &[u8], expected: Option<&CloudFile>) -> Result<u64, String> {
+fn report_optional(app: Option<&tauri::AppHandle>, message: &str, percent: Option<u8>) {
+    if let Some(app) = app { report_progress(app, message, percent); }
+}
+
+async fn upload_bytes(app: Option<&tauri::AppHandle>, client: &reqwest::Client, token: &str, remote: &str, bytes: &[u8], expected: Option<&CloudFile>, file_api: &str, upload_api: &str) -> Result<u64, String> {
+    let is_database = remote == CLOUD_PATH || (remote.starts_with("/apps/CatchLinger/catchlinger-pending-") && remote.ends_with(".db"));
     let mut hashes = Vec::new();
     let count = bytes.chunks(4 * 1024 * 1024).len();
-    if remote == CLOUD_PATH { report_progress(app, "正在计算文件校验值", Some(0)); }
+    if is_database { report_optional(app, "正在计算文件校验值", Some(0)); }
     for (index, chunk) in bytes.chunks(4 * 1024 * 1024).enumerate() {
         hashes.push(md5_hex(chunk)?);
-        if remote == CLOUD_PATH { report_progress(app, "正在计算文件校验值", Some((((index + 1) * 100) / count) as u8)); }
+        if is_database { report_optional(app, "正在计算文件校验值", Some((((index + 1) * 100) / count) as u8)); }
     }
     if hashes.is_empty() { return Err("数据库快照为空".into()); }
     let blocks = serde_json::to_string(&hashes).map_err(|_| "无法准备分片列表")?;
     let size = bytes.len().to_string();
-    let pre = api_json(client.post("https://pan.baidu.com/rest/2.0/xpan/file")
+    let pre = api_json(client.post(file_api)
         .query(&[("method", "precreate"), ("access_token", token)])
-        .form(&[("path", remote), ("size", size.as_str()), ("isdir", "0"), ("autoinit", "1"), ("rtype", "2"), ("block_list", blocks.as_str())])
+        .form(&[("path", remote), ("size", size.as_str()), ("isdir", "0"), ("autoinit", "1"), ("rtype", "0"), ("block_list", blocks.as_str())])
         .send().await.map_err(|_| "预上传请求失败")?).await?;
     let upload_id = pre.get("uploadid").and_then(|v| v.as_str()).ok_or("百度未返回上传标识")?;
     let needed = pre.get("block_list").and_then(|v| v.as_array()).ok_or("百度未返回分片列表")?;
-    if remote == CLOUD_PATH { report_progress(app, "正在上传数据库", Some(0)); }
+    if is_database { report_optional(app, "正在上传数据库", Some(0)); }
     for (completed, part) in needed.iter().enumerate() {
         let index = part.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or("百度返回的分片编号无效")?;
         let start = index.checked_mul(4 * 1024 * 1024).ok_or("分片编号无效")?;
@@ -160,18 +165,18 @@ async fn upload_bytes(app: &tauri::AppHandle, client: &reqwest::Client, token: &
         let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"part\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
         body.extend_from_slice(chunk); body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let partseq = index.to_string();
-        let response = api_json(client.post("https://d.pcs.baidu.com/rest/2.0/pcs/superfile2")
+        let response = api_json(client.post(upload_api)
             .query(&[("method", "upload"), ("access_token", token), ("type", "tmpfile"), ("path", remote), ("uploadid", upload_id), ("partseq", partseq.as_str())])
             .header(reqwest::header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}")).body(body)
             .send().await.map_err(|_| "上传分片失败")?).await?;
         if response.get("md5").and_then(|v| v.as_str()) != Some(hashes[index].as_str()) { return Err("上传分片校验失败".into()); }
-        if remote == CLOUD_PATH { report_progress(app, "正在上传数据库", Some((((completed + 1) * 100) / needed.len()) as u8)); }
+        if is_database { report_optional(app, "正在上传数据库", Some((((completed + 1) * 100) / needed.len()) as u8)); }
     }
-    if remote == CLOUD_PATH { report_progress(app, "正在完成云端文件", None); }
-    if find_cloud_file(client, token, remote).await?.as_ref() != expected { return Err("上传期间云端文件发生变化，请重试".into()); }
-    let created = api_json(client.post("https://pan.baidu.com/rest/2.0/xpan/file")
+    if is_database { report_optional(app, "正在完成云端文件", None); }
+    if find_cloud_file_at(client, token, remote, file_api).await?.as_ref() != expected { return Err("上传期间云端文件发生变化，请重试".into()); }
+    let created = api_json(client.post(file_api)
         .query(&[("method", "create"), ("access_token", token)])
-        .form(&[("path", remote), ("size", size.as_str()), ("isdir", "0"), ("rtype", "2"), ("uploadid", upload_id), ("block_list", blocks.as_str())])
+        .form(&[("path", remote), ("size", size.as_str()), ("isdir", "0"), ("rtype", "0"), ("uploadid", upload_id), ("block_list", blocks.as_str())])
         .send().await.map_err(|_| "创建云端文件失败")?).await?;
     if created.get("path").and_then(|v| v.as_str()) != Some(remote) { return Err("百度未按固定名称保存文件，请检查网盘中的重复文件".into()); }
     created.get("fs_id").and_then(|v| v.as_u64()).ok_or("百度未返回已上传文件编号".into())
@@ -180,23 +185,31 @@ async fn upload_bytes(app: &tauri::AppHandle, client: &reqwest::Client, token: &
 static SYNC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const CLOUD_PATH: &str = "/apps/CatchLinger/catchlinger.db";
 const CLOCK_PATH: &str = "/apps/CatchLinger/catchlinger.sync.json";
+const FILE_API: &str = "https://pan.baidu.com/rest/2.0/xpan/file";
+const UPLOAD_API: &str = "https://d.pcs.baidu.com/rest/2.0/pcs/superfile2";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CloudFile { fs_id: u64, size: u64, server_mtime: i64, md5: Option<String> }
 
 fn parse_remote_clock(bytes: &[u8], file: &CloudFile) -> Result<i64, String> {
     let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "云端时间文件无效")?;
-    if value.get("version").and_then(|v| v.as_u64()) != Some(1) || value.get("database_fs_id").and_then(|v| v.as_u64()) != Some(file.fs_id) || value.get("database_size").and_then(|v| v.as_u64()) != Some(file.size) || value.get("database_server_mtime").and_then(|v| v.as_i64()) != Some(file.server_mtime) || value.get("database_server_md5").and_then(|v| v.as_str()) != file.md5.as_deref() { return Err("云端时间文件与数据库不匹配，已停止同步".into()); }
+    // Renaming a file may change its server timestamp without changing its
+    // identity or contents; bind the clock to ID, size, and available MD5.
+    if value.get("version").and_then(|v| v.as_u64()) != Some(1) || value.get("database_fs_id").and_then(|v| v.as_u64()) != Some(file.fs_id) || value.get("database_size").and_then(|v| v.as_u64()) != Some(file.size) || value.get("database_server_md5").and_then(|v| v.as_str()) != file.md5.as_deref() { return Err("云端时间文件与数据库不匹配，已停止同步".into()); }
     let time = value.get("updated_ms").and_then(|v| v.as_i64()).ok_or("云端时间文件缺少更新时间")?;
     if time < 0 { return Err("云端更新时间无效".into()); }
     Ok(time)
 }
 
 async fn find_cloud_file(client: &reqwest::Client, token: &str, path: &str) -> Result<Option<CloudFile>, String> {
+    find_cloud_file_at(client, token, path, FILE_API).await
+}
+
+async fn find_cloud_file_at(client: &reqwest::Client, token: &str, path: &str, endpoint: &str) -> Result<Option<CloudFile>, String> {
     let mut start = 0usize;
     loop {
         let offset = start.to_string();
-        let response = client.get("https://pan.baidu.com/rest/2.0/xpan/file")
+        let response = client.get(endpoint)
             .query(&[("method", "list"), ("access_token", token), ("dir", "/apps/CatchLinger"), ("start", offset.as_str()), ("limit", "1000")])
             .send().await.map_err(|_| "无法读取网盘目录")?;
         let status = response.status();
@@ -214,6 +227,172 @@ async fn find_cloud_file(client: &reqwest::Client, token: &str, path: &str) -> R
         if list.len() < 1000 { return Ok(None); }
         start = start.checked_add(list.len()).ok_or("网盘目录过大")?;
     }
+}
+
+fn dated_archive_path(path: &str, updated_ms: i64, suffix: &str) -> Result<String, String> {
+    let (stem, extension) = path.rsplit_once('.').ok_or("备份文件名无效")?;
+    let modified = chrono::DateTime::from_timestamp_millis(updated_ms).ok_or("备份更新时间无效")?;
+    Ok(format!("{stem}_{}{suffix}.{extension}", modified.with_timezone(&chrono::Local).format("%Y%m%d_%H%M%S")))
+}
+
+async fn rename_cloud_file_at(client: &reqwest::Client, token: &str, source: &str, target: &str, expected: &CloudFile, endpoint: &str) -> Result<CloudFile, String> {
+    const ROOT: &str = "/apps/CatchLinger/";
+    let name = target.strip_prefix(ROOT).filter(|name| !name.is_empty() && !name.contains('/')).ok_or("网盘目标文件名无效")?;
+    if !source.starts_with(ROOT) || source == target { return Err("网盘源文件名无效".into()); }
+    if find_cloud_file_at(client, token, source, endpoint).await?.as_ref() != Some(expected) || find_cloud_file_at(client, token, target, endpoint).await?.is_some() {
+        return Err("网盘文件已发生变化，已停止重命名".into());
+    }
+    let filelist = serde_json::json!([{ "path": source, "newname": name }]).to_string();
+    let response = client.post(endpoint)
+        .query(&[("method", "filemanager"), ("opera", "rename"), ("access_token", token)])
+        .form(&[("async", "0"), ("filelist", filelist.as_str()), ("ondup", "fail")])
+        .send().await;
+    let request_result = match response {
+        Ok(response) => api_json(response).await.and_then(|value| {
+            if value.get("info").and_then(|v| v.as_array()).is_some_and(|items| items.iter().any(|item| item.get("errno").and_then(|v| v.as_i64()).is_some_and(|code| code != 0))) {
+                Err("百度网盘重命名未成功".into())
+            } else { Ok(()) }
+        }),
+        Err(_) => Err("百度网盘重命名请求失败".into()),
+    };
+    // A timeout can occur after the server has applied the rename. Check both
+    // paths before deciding whether it succeeded or needs recovery.
+    let old = find_cloud_file_at(client, token, source, endpoint).await?;
+    let new = find_cloud_file_at(client, token, target, endpoint).await?;
+    if old.is_none() && new.as_ref().is_some_and(|file| file.fs_id == expected.fs_id && file.size == expected.size) {
+        return new.ok_or("网盘重命名结果无效".into());
+    }
+    request_result?;
+    Err("网盘重命名结果未能确认，请检查云端文件".into())
+}
+
+async fn delete_cloud_file_at(client: &reqwest::Client, token: &str, path: &str, expected: &CloudFile, endpoint: &str) -> Result<(), String> {
+    if !path.starts_with("/apps/CatchLinger/catchlinger.sync-previous-") || !path.ends_with(".tmp") {
+        return Err("不允许删除此云端文件".into());
+    }
+    if find_cloud_file_at(client, token, path, endpoint).await?.as_ref() != Some(expected) {
+        return Err("旧时间文件发生变化，未删除".into());
+    }
+    let filelist = serde_json::json!([path]).to_string();
+    let result = match client.post(endpoint)
+        .query(&[("method", "filemanager"), ("opera", "delete"), ("access_token", token)])
+        .form(&[("async", "0"), ("filelist", filelist.as_str())])
+        .send().await {
+            Ok(response) => api_json(response).await.map(|_| ()),
+            Err(_) => Err("删除旧时间文件请求失败".into()),
+        };
+    if find_cloud_file_at(client, token, path, endpoint).await?.is_none() { return Ok(()); }
+    result?;
+    Err("旧时间文件未能删除".into())
+}
+
+async fn restore_cloud_file_at(client: &reqwest::Client, token: &str, fixed: &str, archived: Option<(&str, &CloudFile)>, new_id: Option<u64>, suffix: &str, endpoint: &str) -> Result<(), String> {
+    let current = find_cloud_file_at(client, token, fixed, endpoint).await?;
+    if let Some(file) = current {
+        if archived.is_some_and(|(_, old)| old.fs_id == file.fs_id) { return Ok(()); }
+        if Some(file.fs_id) != new_id { return Err("固定文件已被其他设备更改".into()); }
+        let saved_ms = file.server_mtime.checked_mul(1000).ok_or("网盘文件修改时间无效")?;
+        let failed = if fixed == CLOCK_PATH {
+            format!("/apps/CatchLinger/catchlinger.sync-failed-{suffix}.tmp")
+        } else { dated_archive_path(fixed, saved_ms, &format!("_未完成_{suffix}"))? };
+        rename_cloud_file_at(client, token, fixed, &failed, &file, endpoint).await?;
+    }
+    if let Some((path, old)) = archived {
+        let saved = find_cloud_file_at(client, token, path, endpoint).await?.ok_or("找不到原云端备份")?;
+        if saved.fs_id != old.fs_id || saved.size != old.size { return Err("原云端备份已发生变化".into()); }
+        rename_cloud_file_at(client, token, path, fixed, &saved, endpoint).await?;
+    }
+    Ok(())
+}
+
+/// Upload to unique temporary names first, then publish the database and its
+/// timestamp together. Existing files are renamed, never overwritten.
+async fn publish_cloud_snapshot(
+    app: &tauri::AppHandle,
+    client: &reqwest::Client,
+    token: &str,
+    bytes: &[u8],
+    updated_ms: i64,
+    old_updated_ms: Option<i64>,
+    old_db: Option<&CloudFile>,
+    old_clock: Option<&CloudFile>,
+) -> Result<(), String> {
+    publish_cloud_snapshot_at(Some(app), client, token, bytes, updated_ms, old_updated_ms, old_db, old_clock, FILE_API, UPLOAD_API).await
+}
+
+async fn publish_cloud_snapshot_at(
+    app: Option<&tauri::AppHandle>,
+    client: &reqwest::Client,
+    token: &str,
+    bytes: &[u8],
+    updated_ms: i64,
+    old_updated_ms: Option<i64>,
+    old_db: Option<&CloudFile>,
+    old_clock: Option<&CloudFile>,
+    file_api: &str,
+    upload_api: &str,
+) -> Result<(), String> {
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    let short = &suffix[..8];
+    let pending_db = format!("/apps/CatchLinger/catchlinger-pending-{suffix}.db");
+    let pending_clock = format!("/apps/CatchLinger/catchlinger.sync-pending-{suffix}.tmp");
+    let old_clock_path = old_clock.map(|_| format!("/apps/CatchLinger/catchlinger.sync-previous-{suffix}.tmp"));
+    let old_db_path = if old_db.is_some() {
+        let timestamp = old_updated_ms.ok_or("原有备份缺少更新时间")?;
+        let mut number = 1u32;
+        loop {
+            let ending = if number == 1 { String::new() } else { format!("_{number}") };
+            let db = dated_archive_path(CLOUD_PATH, timestamp, &ending)?;
+            if find_cloud_file_at(client, token, &db, file_api).await?.is_none() { break Some(db); }
+            number = number.checked_add(1).ok_or("旧备份数量过多")?;
+        }
+    } else { None };
+
+    let pending_db_id = upload_bytes(app, client, token, &pending_db, bytes, None, file_api, upload_api).await?;
+    let staged = find_cloud_file_at(client, token, &pending_db, file_api).await?.ok_or("找不到刚上传的临时数据库")?;
+    if staged.fs_id != pending_db_id || staged.size != bytes.len() as u64 { return Err("临时数据库校验失败，原有备份未更改".into()); }
+
+    let mut pending_clock_id: Option<u64> = None;
+    let mut previous_clock: Option<CloudFile> = None;
+    let result = async {
+        if find_cloud_file_at(client, token, CLOUD_PATH, file_api).await?.as_ref() != old_db || find_cloud_file_at(client, token, CLOCK_PATH, file_api).await?.as_ref() != old_clock {
+            return Err("上传期间云端备份发生变化，请重新同步".to_string());
+        }
+        report_optional(app, "正在归档旧版云端备份", None);
+        if let (Some(file), Some(path)) = (old_db, old_db_path.as_deref()) {
+            rename_cloud_file_at(client, token, CLOUD_PATH, path, file, file_api).await?;
+        }
+        let published = rename_cloud_file_at(client, token, &pending_db, CLOUD_PATH, &staged, file_api).await?;
+        let clock = serde_json::json!({"version": 1, "database_fs_id": published.fs_id, "database_size": published.size, "database_server_mtime": published.server_mtime, "database_server_md5": published.md5, "updated_ms": updated_ms}).to_string();
+        report_optional(app, "正在更新云端时间文件", None);
+        let clock_id = upload_bytes(app, client, token, &pending_clock, clock.as_bytes(), None, file_api, upload_api).await?;
+        pending_clock_id = Some(clock_id);
+        let staged_clock = find_cloud_file_at(client, token, &pending_clock, file_api).await?.ok_or("找不到刚上传的临时时间文件")?;
+        if staged_clock.fs_id != clock_id || staged_clock.size != clock.len() as u64 { return Err("临时时间文件校验失败".into()); }
+        if find_cloud_file_at(client, token, CLOUD_PATH, file_api).await?.as_ref() != Some(&published) { return Err("更新时间文件时云端数据库发生变化".into()); }
+        if let (Some(file), Some(path)) = (old_clock, old_clock_path.as_deref()) {
+            previous_clock = Some(rename_cloud_file_at(client, token, CLOCK_PATH, path, file, file_api).await?);
+        }
+        let published_clock = rename_cloud_file_at(client, token, &pending_clock, CLOCK_PATH, &staged_clock, file_api).await?;
+        if find_cloud_file_at(client, token, CLOUD_PATH, file_api).await?.as_ref() != Some(&published) || find_cloud_file_at(client, token, CLOCK_PATH, file_api).await?.as_ref() != Some(&published_clock) {
+            return Err("发布后云端备份发生变化，请重新同步".into());
+        }
+        Ok::<(), String>(())
+    }.await;
+
+    if let Err(error) = result {
+        report_optional(app, "正在恢复原有云端备份", None);
+        let clock = restore_cloud_file_at(client, token, CLOCK_PATH, old_clock_path.as_deref().zip(old_clock), pending_clock_id, short, file_api).await;
+        let database = restore_cloud_file_at(client, token, CLOUD_PATH, old_db_path.as_deref().zip(old_db), Some(pending_db_id), short, file_api).await;
+        if clock.is_err() || database.is_err() {
+            return Err(format!("同步失败：{error}；原备份已保留，但固定文件未能自动恢复，请检查网盘中的时间戳备份后重试"));
+        }
+        return Err(format!("同步失败：{error}；原有云端备份已恢复，请重试"));
+    }
+    if let (Some(path), Some(file)) = (old_clock_path.as_deref(), previous_clock.as_ref()) {
+        delete_cloud_file_at(client, token, path, file, file_api).await.map_err(|error| format!("数据库已同步，但旧时间临时文件未能清理：{error}"))?;
+    }
+    Ok(())
 }
 
 async fn download_cloud(client: &reqwest::Client, token: &str, file: &CloudFile, progress: Option<&tauri::AppHandle>) -> Result<Vec<u8>, String> {
@@ -291,12 +470,7 @@ pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: 
                 if snapshot_time(&local)? != local_time || crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
                 if find_cloud_file(&client, &token, CLOUD_PATH).await? != remote || find_cloud_file(&client, &token, CLOCK_PATH).await? != remote_clock { return Err("同步期间云端数据发生变化，请重试".into()); }
                 let bytes = std::fs::read(&local).map_err(|_| "读取本地快照失败")?;
-                let fs_id = upload_bytes(&app, &client, &token, CLOUD_PATH, &bytes, remote.as_ref()).await?;
-                let uploaded = find_cloud_file(&client, &token, CLOUD_PATH).await?.ok_or("未找到刚上传的数据库")?;
-                if uploaded.fs_id != fs_id || uploaded.size != bytes.len() as u64 { return Err("上传后云端数据库信息不匹配".into()); }
-                let clock = serde_json::json!({"version": 1, "database_fs_id": fs_id, "database_size": bytes.len(), "database_server_mtime": uploaded.server_mtime, "database_server_md5": uploaded.md5, "updated_ms": local_time}).to_string();
-                report_progress(&app, "正在更新云端时间文件", None);
-                upload_bytes(&app, &client, &token, CLOCK_PATH, clock.as_bytes(), remote_clock.as_ref()).await.map_err(|e| format!("数据库已上传，但更新时间文件上传失败：{e}"))?;
+                publish_cloud_snapshot(&app, &client, &token, &bytes, local_time, remote_time, remote.as_ref(), remote_clock.as_ref()).await?;
                 Ok("本地数据较新，已同步到百度网盘".into())
             }
             crate::sync_decision::SyncDecision::Download => {
@@ -324,4 +498,162 @@ pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: 
     }.await;
     let _ = std::fs::remove_file(&temp); let _ = std::fs::remove_file(&local);
     result
+}
+
+#[cfg(test)]
+mod cloud_publication_tests {
+    use super::*;
+    use axum::{extract::{Query, State}, routing::{get, post}, Form, Json, Router};
+    use std::collections::{BTreeMap, HashMap};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    struct Entry { file: CloudFile, bytes: Vec<u8> }
+    #[derive(Default)]
+    struct FakeCloud {
+        files: BTreeMap<String, Entry>,
+        uploads: HashMap<String, Vec<u8>>,
+        next_id: u64,
+        fail_clock_promotion: bool,
+        deleted_old_clock: bool,
+    }
+    type Shared = Arc<Mutex<FakeCloud>>;
+
+    async fn list(State(state): State<Shared>, Query(query): Query<HashMap<String, String>>) -> Json<serde_json::Value> {
+        assert_eq!(query.get("method").map(String::as_str), Some("list"));
+        let cloud = state.lock().unwrap();
+        let list: Vec<_> = cloud.files.iter().map(|(path, e)| serde_json::json!({"path": path, "fs_id": e.file.fs_id, "size": e.file.size, "server_mtime": e.file.server_mtime, "md5": e.file.md5, "isdir": 0})).collect();
+        Json(serde_json::json!({"errno": 0, "list": list}))
+    }
+
+    async fn file_action(State(state): State<Shared>, Query(query): Query<HashMap<String, String>>, Form(form): Form<HashMap<String, String>>) -> Json<serde_json::Value> {
+        let mut cloud = state.lock().unwrap();
+        match query.get("method").map(String::as_str) {
+            Some("precreate") => {
+                assert_eq!(form.get("rtype").map(String::as_str), Some("0"));
+                cloud.next_id += 1;
+                let upload_id = format!("upload-{}", cloud.next_id);
+                cloud.uploads.insert(upload_id.clone(), Vec::new());
+                Json(serde_json::json!({"errno": 0, "uploadid": upload_id, "block_list": [0]}))
+            }
+            Some("create") => {
+                assert_eq!(form.get("rtype").map(String::as_str), Some("0"));
+                let path = form.get("path").unwrap().clone();
+                if cloud.files.contains_key(&path) { return Json(serde_json::json!({"errno": -8})); }
+                let bytes = cloud.uploads.remove(form.get("uploadid").unwrap()).unwrap();
+                cloud.next_id += 1;
+                let id = cloud.next_id;
+                let file = CloudFile { fs_id: id, size: bytes.len() as u64, server_mtime: 1_700_000_000 + id as i64, md5: None };
+                cloud.files.insert(path.clone(), Entry { file, bytes });
+                Json(serde_json::json!({"errno": 0, "path": path, "fs_id": id}))
+            }
+            Some("filemanager") => {
+                assert_eq!(form.get("async").map(String::as_str), Some("0"));
+                let list: serde_json::Value = serde_json::from_str(form.get("filelist").unwrap()).unwrap();
+                match query.get("opera").map(String::as_str) {
+                    Some("rename") => {
+                        assert_eq!(form.get("ondup").map(String::as_str), Some("fail"));
+                        let source = list[0]["path"].as_str().unwrap();
+                        let name = list[0]["newname"].as_str().unwrap();
+                        let target = format!("/apps/CatchLinger/{name}");
+                        if cloud.fail_clock_promotion && target == CLOCK_PATH && source.contains("pending-") {
+                            cloud.fail_clock_promotion = false;
+                            return Json(serde_json::json!({"errno": -8}));
+                        }
+                        if cloud.files.contains_key(&target) { return Json(serde_json::json!({"errno": -8})); }
+                        let Some(mut entry) = cloud.files.remove(source) else { return Json(serde_json::json!({"errno": -9})); };
+                        entry.file.server_mtime += 1;
+                        cloud.files.insert(target, entry);
+                        Json(serde_json::json!({"errno": 0, "info": [{"errno": 0}]}))
+                    }
+                    Some("delete") => {
+                        assert!(cloud.files.contains_key(CLOUD_PATH) && cloud.files.contains_key(CLOCK_PATH));
+                        let path = list[0].as_str().unwrap();
+                        assert!(path.contains("catchlinger.sync-previous-") && path.ends_with(".tmp"));
+                        cloud.files.remove(path);
+                        cloud.deleted_old_clock = true;
+                        Json(serde_json::json!({"errno": 0}))
+                    }
+                    _ => panic!("unexpected file manager operation"),
+                }
+            }
+            _ => panic!("unexpected file operation"),
+        }
+    }
+
+    async fn slice(State(state): State<Shared>, Query(query): Query<HashMap<String, String>>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Json<serde_json::Value> {
+        let content_type = headers.get("content-type").unwrap().to_str().unwrap();
+        let boundary = content_type.split("boundary=").nth(1).unwrap();
+        let start = body.windows(4).position(|v| v == b"\r\n\r\n").unwrap() + 4;
+        let end_marker = format!("\r\n--{boundary}--\r\n");
+        let end = body.windows(end_marker.len()).rposition(|v| v == end_marker.as_bytes()).unwrap();
+        let bytes = body[start..end].to_vec();
+        let digest = md5_hex(&bytes).unwrap();
+        *state.lock().unwrap().uploads.get_mut(query.get("uploadid").unwrap()).unwrap() = bytes;
+        Json(serde_json::json!({"md5": digest}))
+    }
+
+    fn entry(id: u64, content: &[u8]) -> Entry {
+        Entry { file: CloudFile { fs_id: id, size: content.len() as u64, server_mtime: 1_700_000_000, md5: None }, bytes: content.to_vec() }
+    }
+
+    async fn fake_server(cloud: Shared) -> (String, String, tokio::task::JoinHandle<()>) {
+        let router = Router::new().route("/file", get(list).post(file_action)).route("/upload", post(slice)).with_state(cloud);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap(); });
+        (format!("http://{addr}/file"), format!("http://{addr}/upload"), server)
+    }
+
+    #[test]
+    fn publishes_fixed_database_and_removes_only_old_clock() {
+        tauri::async_runtime::block_on(async {
+            let mut initial = FakeCloud { next_id: 100, ..Default::default() };
+            initial.files.insert(CLOUD_PATH.into(), entry(1, b"old database"));
+            initial.files.insert(CLOCK_PATH.into(), entry(2, b"old clock"));
+            initial.files.insert("/apps/CatchLinger/catchlinger(1).db".into(), entry(3, b"older extra"));
+            let timestamp = 1_700_000_123_000i64;
+            let occupied = dated_archive_path(CLOUD_PATH, timestamp, "").unwrap();
+            initial.files.insert(occupied.clone(), entry(4, b"existing archive"));
+            let old_db = initial.files[CLOUD_PATH].file.clone();
+            let old_clock = initial.files[CLOCK_PATH].file.clone();
+            let state = Arc::new(Mutex::new(initial));
+            let (file_api, upload_api, server) = fake_server(state.clone()).await;
+            publish_cloud_snapshot_at(None, &reqwest::Client::new(), "test", b"new database", timestamp + 1000, Some(timestamp), Some(&old_db), Some(&old_clock), &file_api, &upload_api).await.unwrap();
+            let cloud = state.lock().unwrap();
+            assert_eq!(cloud.files[CLOUD_PATH].bytes, b"new database");
+            let expected_archive = dated_archive_path(CLOUD_PATH, timestamp, "_2").unwrap();
+            assert_eq!(cloud.files[&expected_archive].file.fs_id, old_db.fs_id);
+            assert_eq!(cloud.files[&occupied].bytes, b"existing archive");
+            assert_eq!(cloud.files["/apps/CatchLinger/catchlinger(1).db"].bytes, b"older extra");
+            assert!(cloud.deleted_old_clock);
+            assert_eq!(cloud.files.keys().filter(|path| path.ends_with(".json")).count(), 1);
+            assert!(!cloud.files.keys().any(|path| path.ends_with(".tmp") || path.contains("pending-")));
+            assert_eq!(parse_remote_clock(&cloud.files[CLOCK_PATH].bytes, &cloud.files[CLOUD_PATH].file).unwrap(), timestamp + 1000);
+            server.abort();
+        });
+    }
+
+    #[test]
+    fn failed_clock_promotion_restores_original_pair() {
+        tauri::async_runtime::block_on(async {
+            let mut initial = FakeCloud { next_id: 100, fail_clock_promotion: true, ..Default::default() };
+            initial.files.insert(CLOUD_PATH.into(), entry(1, b"old database"));
+            initial.files.insert(CLOCK_PATH.into(), entry(2, b"old clock"));
+            let old_db = initial.files[CLOUD_PATH].file.clone();
+            let old_clock = initial.files[CLOCK_PATH].file.clone();
+            let state = Arc::new(Mutex::new(initial));
+            let (file_api, upload_api, server) = fake_server(state.clone()).await;
+            let result = publish_cloud_snapshot_at(None, &reqwest::Client::new(), "test", b"new database", 1_700_000_124_000, Some(1_700_000_123_000), Some(&old_db), Some(&old_clock), &file_api, &upload_api).await;
+            assert!(result.is_err());
+            let cloud = state.lock().unwrap();
+            assert_eq!(cloud.files[CLOUD_PATH].file.fs_id, old_db.fs_id);
+            assert_eq!(cloud.files[CLOCK_PATH].file.fs_id, old_clock.fs_id);
+            assert_eq!(cloud.files[CLOUD_PATH].bytes, b"old database");
+            assert_eq!(cloud.files[CLOCK_PATH].bytes, b"old clock");
+            assert!(!cloud.deleted_old_clock);
+            assert!(cloud.files.iter().any(|(path, value)| path.contains("_未完成_") && value.bytes == b"new database"));
+            server.abort();
+        });
+    }
 }

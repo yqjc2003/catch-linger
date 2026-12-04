@@ -7,6 +7,7 @@ pub enum ContentKind {
     Article,
     Website,
     Repo,
+    GithubRepo,
     Profile,
     Video,
     Note,
@@ -18,6 +19,7 @@ impl ContentKind {
             Self::Article => "article",
             Self::Website => "website",
             Self::Repo => "repo",
+            Self::GithubRepo => "github_repo",
             Self::Profile => "profile",
             Self::Video => "video",
             Self::Note => "note",
@@ -27,7 +29,11 @@ impl ContentKind {
         match value {
             "article" => Self::Article,
             "website" => Self::Website,
+            "repo" if matches!(github_target(url), Some(GithubTarget::Repository(..))) => {
+                Self::GithubRepo
+            }
             "repo" => Self::Repo,
+            "github_repo" => Self::GithubRepo,
             "profile" => Self::Profile,
             "video" => Self::Video,
             "note" => Self::Note,
@@ -36,7 +42,7 @@ impl ContentKind {
     }
 
     pub fn is_link_only(self) -> bool {
-        !matches!(self, Self::Article | Self::Note)
+        !matches!(self, Self::Article | Self::Note | Self::GithubRepo)
     }
 }
 
@@ -132,6 +138,9 @@ pub fn detect(raw_url: &str) -> ContentKind {
     if matches!(github_target(raw_url), Some(GithubTarget::User(_))) {
         return ContentKind::Profile;
     }
+    if matches!(github_target(raw_url), Some(GithubTarget::Repository(..))) {
+        return ContentKind::GithubRepo;
+    }
     if [
         "github.com",
         "gitlab.com",
@@ -168,7 +177,6 @@ mod tests {
     #[test]
     fn recognizes_repositories_videos_and_regular_articles() {
         for url in [
-            "https://github.com/owner/project",
             "https://gitlab.com/group/repo",
             "https://gitee.com/a/b",
             "https://codeberg.org/a/b",
@@ -176,6 +184,14 @@ mod tests {
             assert_eq!(detect(url), ContentKind::Repo, "{url}");
         }
         assert_eq!(detect("https://github.com/yqjc2003"), ContentKind::Profile);
+        assert_eq!(
+            detect("https://github.com/yqjc2003/fhzy-life"),
+            ContentKind::GithubRepo
+        );
+        assert_eq!(
+            ContentKind::from_stored("repo", "https://github.com/a/b"),
+            ContentKind::GithubRepo
+        );
         assert_eq!(
             github_target("https://github.com/yqjc2003/fhzy-life"),
             Some(GithubTarget::Repository(

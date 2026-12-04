@@ -1,16 +1,3 @@
-const endpoint = 'http://127.0.0.1:46917/mcp';
-
-async function request(method, params, id) {
-  let response;
-  try {
-    response = await fetch(endpoint, { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' }, body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(id === undefined ? {} : { id }) }), signal: AbortSignal.timeout(300000) });
-  } catch { throw Error('无法连接客户端，请启动CatchLinger并在 MCP 设置中启用本地服务。'); }
-  if (!response.ok) throw Error(`连接客户端失败（${response.status}）。`);
-  if (response.status === 202) return null;
-  const data = await response.json();
-  if (data.error) throw Error(data.error.message || '客户端请求失败。');
-  return data.result;
-}
 async function capture(tab) {
   const url = new URL(tab?.url);
   if (!['http:', 'https:'].includes(url.protocol)) throw Error('仅支持收录 HTTP(S) 网页。');
@@ -26,12 +13,14 @@ async function capture(tab) {
   page = await readPage();
   if (!page || page.state || page.error || page.url !== url.href) throw Error(page?.error || '页面状态已改变，请确认页面加载完成后重试。');
   page.incomplete = preparation.incomplete;
-  await request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'catchlinger-browser-extension', version: '1.0.0' } }, 1);
-  await request('notifications/initialized', {}, undefined);
-  const result = await request('tools/call', { name: 'catchlinger_save', arguments: { url: url.href, page } }, 2);
-  if (result?.isError) throw Error(result.content?.[0]?.text || '收录失败。');
-  const data = JSON.parse(result.content[0].text);
-  return data.status === 'exists' ? '链接已收录。' : data.warning || '已保存到本地客户端。';
+  const payload = { url: url.href, page };
+  if (new TextEncoder().encode(JSON.stringify(payload)).length > 32 * 1024 * 1024) throw Error('页面内容过大，无法收录。');
+  let result;
+  try { result = await chrome.runtime.sendNativeMessage('tech.sxyicheng.catchlinger', payload); }
+  catch { throw Error('无法连接本机收录程序，请重新安装最新版 CatchLinger。'); }
+  if (!result?.ok) throw Error(result?.error || '收录失败。');
+  const data = result.data;
+  return data.status === 'exists' ? '链接已收录。' : data.warning || '已保存到本地收藏。';
 }
 async function captureAndReport(tab) {
   const tabId = tab?.id;
