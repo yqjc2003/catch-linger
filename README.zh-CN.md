@@ -10,9 +10,9 @@ CatchLinger是本地优先的桌面收藏与阅读应用，用于收录链接、
 - 离线阅读已保存的 Markdown 正文和本地图片，调整字体、字号、文字颜色和背景，并自动记录阅读位置。音频和视频不会保存到本地。
 - 使用已有标签、喜欢和归档整理内容；支持标签组合筛选，以及按标题、标签和正文搜索。在阅读器中选择文字或代码可添加批注，并在「笔记」中按文章查看。
 - 可选配置 OpenAI 兼容的 AI 服务，生成摘要、从已有标签中选择最多三个标签，并在条件允许时优化 Markdown 排版；不配置 AI 也可以保存内容。
-- 可选启用本地 MCP 服务，让 Agent、内置 Skill 和浏览器扩展将网址交给桌面客户端收录。
+- 支持 Agent 通过本地 MCP 和 Skill 收录网址；浏览器扩展通过本机程序收录当前页面。
 
-图片保存有数量和大小限制；需要登录或依赖 JavaScript 渲染的网站可能无法完整读取。启用 AI 后，参与分析的网页内容会发送给所配置的服务。详细说明和限制见[桌面端文档](docs/desktop.md)。
+图片保存有数量和大小限制；需要登录或依赖 JavaScript 渲染的网站可能无法完整读取。启用 AI 后，参与分析的网页内容会发送给所配置的服务。
 
 ## 开始使用
 
@@ -44,7 +44,7 @@ MCP 客户端使用 Streamable HTTP 连接 `http://127.0.0.1:46917/mcp`。服务
 
 也可以使用 stdio 接入：打开「设置 → MCP 设置」，复制其中生成的 `mcpServers` 配置，客户端会按需启动 `cl-mcp.exe`。它直接访问本地数据，不需要运行CatchLinger或启用 HTTP 服务；更新应用后请重新复制配置。
 
-[catch-and-linger Skill](skills/catch-and-linger/SKILL.md) 可将网址交给正在运行的客户端。Windows 下执行 `pnpm skill:install` 可为当前用户安装 Skill。[浏览器扩展](extension/)同样通过本地 MCP 工作，以未打包扩展方式加载即可。
+[catch-and-linger Skill](skills/catch-and-linger/SKILL.md) 可将网址交给正在运行的客户端。Windows 下执行 `pnpm skill:install` 可为当前用户安装 Skill。[浏览器扩展](extension/)通过 Native Messaging 按需启动本机收录程序，无需运行客户端或启用 MCP。安装 Windows 安装包后，以未打包扩展方式加载；安装程序会为当前用户注册 Chrome 和 Edge 的本机程序。插件使用当前浏览器页面的内容，消息上限为 32 MiB。
 
 ## 数据与限制
 
@@ -52,11 +52,25 @@ SQLite 数据库和归档图片位于应用的本地数据目录，AI 密钥保�
 
 Windows 默认数据目录为 `%LOCALAPPDATA%\catchlinger`。首次启动时会从旧目录 `tech.sxyicheng.catchlinger` 复制数据库和密钥，已存在的新文件不会被覆盖；旧目录继续保留，也用于兼容原有阅读位置。升级前请退出旧版客户端。
 
-备份恢复、WebDAV 同步和 Microsoft 账号同步尚未实现；旧托管服务的数据不会自动迁移。收录、隐私和存储细节见[桌面端文档](docs/desktop.md)。
+备份恢复、WebDAV 同步和 Microsoft 账号同步尚未实现；旧托管服务的数据不会自动迁移。
+
+## 收录与阅读
+
+新增链接时，应用先解析 HTML，必要时使用后台内嵌浏览器；遇到持续的登录或验证要求时会显示窗口供用户处理。该浏览器使用数据目录下的独立会话，不读取 Edge 登录状态。网页仍可能无法提取；可以只保存链接并手工补充信息。重复收录不会覆盖已有收藏。
+
+文章图片支持 PNG、JPEG、GIF、WebP，每篇最多 24 张、每张不超过 2 MiB、合计不超过 8 MiB；无法保存的图片会提示。音频和视频不会离线保存。图片下载只连接经过校验的公网地址；本机 DNS 返回虚拟地址时，应用可能通过 Google 公共 DNS 的 HTTPS 接口查询图片域名。
+
+阅读器支持修改 Markdown 正文、添加文字、代码和图片批注、查看按文章分组的笔记，以及导出 Markdown 或 PDF。导出时可选择保存位置；Markdown 包含保存的图片，Windows PDF 由 WebView2 生成。阅读位置保存在本机 WebView 存储中，清除该存储会丢失阅读位置。
+
+## AI、隐私与备份
+
+AI 设置支持 OpenAI 兼容的 API 地址、模型和密钥；未配置或请求失败时仍可保存本地提取的内容。分析时，网页标题、最多 18000 个字符的原始内容及已有标签会发送给所配置的服务。遇到 401、403、429、503 或安全验证时，已配置的 AI 服务可能收到完整原链接（包括查询参数）以生成简介；是否能检索该网页取决于服务本身。
+
+应用启动后及运行期间每五分钟自动备份，保留最近 30 份。自动备份包含 AI 和 MCP 配置及密钥；手动导出备份默认不包含 Agent 配置，可按需勾选。stdio MCP 日志位于数据目录的 `logs/cl-mcp.log`，记录的 URL 省略查询参数和片段，但仍可能包含路径。
 
 ## 项目结构
 
-`src/` 存放桌面应用的 HTML、CSS 和 JavaScript；`src-tauri/` 是 Rust 和 Tauri 工程，其中 `src/main.rs` 是桌面启动入口并负责组装应用。`extension/` 是浏览器扩展，`skills/` 是本地收录技能，`tests/` 和 `docs/` 分别存放测试与文档。
+`src/` 存放桌面应用的 HTML、CSS 和 JavaScript；`src-tauri/` 是 Rust 和 Tauri 工程，其中 `src/main.rs` 是桌面启动入口。`extension/` 是浏览器扩展，`skills/` 是本地收录技能，`tests/` 存放测试，`website/` 是产品落地页。
 
 ## 许可
 
