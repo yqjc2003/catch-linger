@@ -4,6 +4,88 @@ import { measureReadingText, estimateReadingProgress } from './reading-estimate.
 import { countTagItems, matchesLibraryView, toggleTag } from './library-filter.mjs';
 
 const { invoke } = window.__TAURI__.core;
+const cloudAuthDialog = document.querySelector('#cloud-auth-dialog');
+const cloudAuthForm = document.querySelector('#cloud-auth-form');
+let baiduAuthorizationUrl = '';
+let cloudSyncReady = false;
+let cloudSyncRunning = false;
+window.__TAURI__.event.listen('baidu-sync-progress', ({ payload }) => {
+  if (!cloudSyncRunning) return;
+  const progress = document.querySelector('#cloud-progress');
+  document.querySelector('#cloud-progress-container').hidden = false;
+  document.querySelector('#cloud-auth-status').textContent = `${payload.message}…`;
+  if (typeof payload.percent === 'number') {
+    progress.value = payload.percent;
+    document.querySelector('#cloud-progress-percent').textContent = `${payload.percent}%`;
+  } else {
+    progress.removeAttribute('value');
+    document.querySelector('#cloud-progress-percent').textContent = '';
+  }
+});
+async function runCloudSync() {
+  if (!cloudSyncReady || cloudSyncRunning) return;
+  cloudSyncRunning = true;
+  const status = document.querySelector('#cloud-auth-status');
+  const button = document.querySelector('#cloud-upload');
+  button.disabled = true;
+  document.querySelector('#cloud-progress-container').hidden = false;
+  document.querySelector('#cloud-progress').removeAttribute('value');
+  document.querySelector('#cloud-progress-percent').textContent = '';
+  status.textContent = '正在比较本地和云端备份…';
+  try { status.textContent = await invoke('baidu_upload_snapshot', { localStorage: snapshotLocalStorage() }); }
+  catch (error) { status.textContent = `同步失败：${error}`; libraryMessage.textContent = status.textContent; }
+  finally { cloudSyncRunning = false; button.disabled = !cloudSyncReady; document.querySelector('#cloud-progress-container').hidden = true; }
+}
+setInterval(() => { if (cloudSyncReady) runCloudSync(); }, 5 * 60 * 1000);
+window.__TAURI__.event.listen('baidu-authorization-result', (event) => {
+  const status = document.querySelector('#cloud-auth-status');
+  if (event.payload === 'ok') {
+    cloudSyncReady = true;
+    document.querySelector('#cloud-upload').disabled = false;
+    document.querySelector('#cloud-auth-step').hidden = true;
+    status.textContent = '授权成功，正在同步。';
+    runCloudSync();
+  } else { status.textContent = `授权失败：${event.payload}`; }
+});
+document.querySelector('#open-cloud-auth').addEventListener('click', () => {
+  document.querySelector('#settings-menu').open = false;
+  document.querySelector('#backup-dialog').close();
+  document.querySelector('#cloud-upload').disabled = !cloudSyncReady || cloudSyncRunning;
+  cloudAuthDialog.showModal();
+});
+document.querySelector('#close-cloud-auth').addEventListener('click', () => cloudAuthDialog.close());
+cloudAuthDialog.addEventListener('close', () => {
+  cloudAuthForm.reset();
+  baiduAuthorizationUrl = '';
+  document.querySelector('#cloud-auth-step').hidden = true;
+  if (!cloudSyncRunning) document.querySelector('#cloud-auth-status').textContent = '';
+});
+cloudAuthForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  cloudSyncReady = false;
+  document.querySelector('#cloud-upload').disabled = true;
+  const status = document.querySelector('#cloud-auth-status');
+  const button = cloudAuthForm.querySelector('[type=submit]');
+  button.disabled = true;
+  status.textContent = '正在请求授权…';
+  try {
+    const result = await invoke('baidu_begin_authorization');
+    baiduAuthorizationUrl = result.authorization_url;
+    document.querySelector('#cloud-auth-step').hidden = false;
+    status.textContent = '请在打开的窗口中完成百度授权。';
+  } catch (error) { status.textContent = String(error); }
+  finally { button.disabled = false; }
+});
+document.querySelector('#cloud-auth-external').addEventListener('click', async () => {
+  try { await invoke('open_original', { url: baiduAuthorizationUrl }); }
+  catch (error) { document.querySelector('#cloud-auth-status').textContent = String(error); }
+});
+document.querySelector('#cloud-auth-finish').addEventListener('click', async () => {
+  const status = document.querySelector('#cloud-auth-status');
+  try { await invoke('baidu_finish_authorization', { callbackUrl: document.querySelector('#cloud-callback').value }); document.querySelector('#cloud-callback').value = ''; cloudSyncReady = true; status.textContent = '授权成功，正在同步。'; await runCloudSync(); }
+  catch (error) { status.textContent = String(error); }
+});
+document.querySelector('#cloud-upload').addEventListener('click', runCloudSync);
 document.querySelector('#open-extension').addEventListener('click', () => {
   document.querySelector('#settings-menu').open = false;
   document.querySelector('#extension-dialog').showModal();
@@ -42,6 +124,24 @@ document.querySelector('#backup-now').addEventListener('click', () => {
   document.querySelector('#backup-dialog').showModal();
 });
 document.querySelector('#close-backup').addEventListener('click', () => document.querySelector('#backup-dialog').close());
+document.querySelector('#restore-backup').addEventListener('click', async (event) => {
+  if (!window.confirm('还原会替换当前收藏和阅读设置。应用会先保存一份当前数据，是否继续？')) return;
+  const button = event.currentTarget;
+  const status = document.querySelector('#backup-message');
+  button.disabled = true;
+  status.hidden = true;
+  document.querySelector('#backup-result').hidden = true;
+  try {
+    const result = await invoke('restore_backup', { localStorage: snapshotLocalStorage() });
+    if (!result) return;
+    await invoke('mark_collection_read');
+    localStorage.clear();
+    for (const [key, value] of Object.entries(result.local_storage)) localStorage.setItem(key, value);
+    window.alert(`备份已还原。还原前的数据保存在：${result.safety_backup}\n界面将重新加载。`);
+    window.location.reload();
+  } catch (error) { status.textContent = `还原失败：${error}`; status.hidden = false; }
+  finally { button.disabled = false; }
+});
 document.querySelector('#backup-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = document.querySelector('#submit-backup');
@@ -733,11 +833,14 @@ function renderItems() {
   }
 }
 document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => {
+  invoke('mark_collection_read').catch(() => {});
   currentView = button.dataset.view;
   renderItems();
 }));
+document.querySelector('#tag-filters').addEventListener('click', () => { invoke('mark_collection_read').catch(() => {}); });
 let searchTimer;
 document.querySelector('#search').addEventListener('input', () => {
+  invoke('mark_collection_read').catch(() => {});
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => refresh().catch((error) => { libraryMessage.textContent = String(error); }), 180);
 });
@@ -757,6 +860,9 @@ form.addEventListener('submit', async (event) => {
 });
 refreshSettings().catch((error) => { showSettingsFeedback('settings', String(error)); });
 refresh().catch((error) => { libraryMessage.textContent = String(error); });
+invoke('baidu_session_status').then((ready) => {
+  if (ready) { cloudSyncReady = true; runCloudSync(); }
+}).catch((error) => { libraryMessage.textContent = `无法恢复百度授权：${error}`; });
 window.__TAURI__.event.listen('collection-changed', () => { refresh().catch((error) => { libraryMessage.textContent = String(error); }); });
 window.addEventListener('focus', () => { refresh().catch((error) => { libraryMessage.textContent = String(error); }); });
 
@@ -1065,6 +1171,7 @@ function updateItemFetchSpinner(id) {
   if (spinner) spinner.hidden = !readerFetches.get(id)?.loading;
 }
 async function openReader(item, annotation = null) {
+  invoke('mark_collection_read').catch(() => {});
   closeReaderOperations();
   if (!mayLeaveReaderEditor()) return;
   if (readerEditing) setReaderEditing(false);

@@ -31,7 +31,7 @@
     <div class="sidebar-foot">
       <details id="settings-menu" class="settings-menu">
         <summary aria-label="打开应用设置" title="设置"><span aria-hidden="true">⚙</span> 设置</summary>
-        <div class="menu-panel"><button id="open-reader-settings" type="button">阅读设置</button><button id="open-extension" type="button">浏览器插件</button><button id="open-mcp" type="button">MCP 设置</button><button id="open-ai" type="button">AI 设置</button><button id="backup-now" type="button">备份</button><button type="button" disabled>云同步（尚未开放）</button></div>
+        <div class="menu-panel"><button id="open-reader-settings" type="button">阅读设置</button><button id="open-extension" type="button">浏览器插件</button><button id="open-mcp" type="button">MCP 设置</button><button id="open-ai" type="button">AI 设置</button><button id="backup-now" type="button">备份与同步</button></div>
       </details>
     </div>
   </nav>
@@ -136,9 +136,13 @@
     <div><button type="submit">保存修改</button></div>
   </form><p id="edit-tags-message" role="status"></p>
 </dialog>
+<dialog id="cloud-auth-dialog" aria-labelledby="cloud-auth-heading">
+  <div class="dialog-head"><h2 id="cloud-auth-heading">百度网盘同步</h2><button id="close-cloud-auth" class="text-button" type="button" aria-label="关闭">✕</button></div>
+  <form id="cloud-auth-form" class="stack"><p class="hint">授权后自动比较本地和网盘数据，保留更新时间较新的数据库。启动后和运行期间每五分钟同步一次；授权过期后需重新登录。</p><div><button type="submit">打开百度授权页面</button> <button id="cloud-upload" type="button" disabled>立即同步</button></div><div id="cloud-auth-step" hidden><details><summary>授权窗口无法使用？</summary><p class="hint">可在系统浏览器完成授权，然后粘贴结果地址。</p><button id="cloud-auth-external" type="button">使用系统浏览器</button><label>授权结果地址<input id="cloud-callback" type="password" autocomplete="off"></label><button id="cloud-auth-finish" type="button">完成授权</button></details></div><div id="cloud-progress-container" class="cloud-progress" hidden><progress id="cloud-progress" max="100" aria-label="百度网盘同步进度"></progress><span id="cloud-progress-percent" aria-hidden="true"></span></div><p id="cloud-auth-status" role="status" aria-live="polite"></p></form>
+</dialog>
 <dialog id="backup-dialog" aria-labelledby="backup-heading">
-  <div class="dialog-head"><h2 id="backup-heading">导出备份</h2><button id="close-backup" class="text-button" type="button" aria-label="关闭">✕</button></div>
-  <form id="backup-form" class="stack"><p class="hint">选择文件夹后，将在其中创建单个备份文件。</p><label class="mcp-switch"><input id="backup-agent" type="checkbox">包含 Agent 配置</label><p class="hint">包括 AI 模型、API 密钥和本地 MCP 设置。包含密钥的备份请妥善保管。</p><div><button id="submit-backup" type="submit">选择文件夹并导出</button></div><div id="backup-result" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>备份导出成功</strong><span class="backup-result-label">保存位置</span><span id="backup-path" class="backup-result-path"></span></div></div><p id="backup-message" class="backup-error" role="alert" hidden></p></form>
+  <div class="dialog-head"><h2 id="backup-heading">备份与同步</h2><button id="close-backup" class="text-button" type="button" aria-label="关闭">✕</button></div>
+  <form id="backup-form" class="stack"><p class="hint">导出备份或从备份文件还原。还原前会自动保存当前数据。</p><label class="mcp-switch"><input id="backup-agent" type="checkbox">导出时包含 Agent 配置</label><p class="hint">包括 AI 模型、API 密钥和本地 MCP 设置。包含密钥的备份请妥善保管。</p><div><button id="submit-backup" type="submit">导出备份</button> <button id="restore-backup" type="button">从备份还原</button></div><div><button id="open-cloud-auth" type="button">百度网盘备份</button></div><p class="hint">OneDrive、Dropbox、Google Drive 和 WebDAV 尚未开放。</p><div id="backup-result" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>备份导出成功</strong><span class="backup-result-label">保存位置</span><span id="backup-path" class="backup-result-path"></span></div></div><p id="backup-message" class="backup-error" role="alert" hidden></p></form>
 </dialog>
 <dialog id="extension-dialog" aria-labelledby="extension-heading">
   <div class="dialog-head"><h2 id="extension-heading">浏览器插件</h2><button id="close-extension" class="text-button" type="button" aria-label="关闭">✕</button></div>

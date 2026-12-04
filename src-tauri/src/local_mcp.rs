@@ -256,6 +256,7 @@ impl LocalServer {
                 .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
             let tags = crate::list_desktop_tags_in_db(&conn)
                 .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+            crate::mark_collection_read(self.app.clone()).map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
             Ok(CallToolResult::success(vec![ContentBlock::text(
                 serde_json::json!({"tags": tags}).to_string(),
             )]))
@@ -287,6 +288,7 @@ impl LocalServer {
                 .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
             let items = crate::search_items(&conn, args.query.as_deref().unwrap_or(""))
                 .map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
+            crate::mark_collection_read(self.app.clone()).map_err(|message| rmcp::ErrorData::internal_error(message, None))?;
             Ok(CallToolResult::success(vec![ContentBlock::text(
                 serde_json::to_string(&items)
                     .map_err(|error| rmcp::ErrorData::internal_error(error.to_string(), None))?,

@@ -2,12 +2,17 @@
 
 mod analysis;
 mod assets;
+mod baidu_auth;
 mod browser_capture;
+#[allow(dead_code)]
+mod cloud_merge;
 mod content_kind;
 mod export;
 mod local_mcp;
 mod markdown;
 mod stdio_mcp;
+#[allow(dead_code)]
+mod sync_decision;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection};
@@ -127,10 +132,16 @@ fn database(app: &tauri::AppHandle) -> Result<Connection, String> {
         .map_err(|_| "无法初始化本地数据库".to_string())?;
     let dir = data_dir(app)?;
     migrate_database(&[&dir], &dir)?;
-    let conn = Connection::open(dir.join("catchlinger.sqlite3")).map_err(|e| e.to_string())?;
+    let db_path = dir.join("catchlinger.sqlite3");
+    let prior_modified = std::fs::metadata(&db_path).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis().min(i64::MAX as u128) as i64).unwrap_or(0);
+    let conn = Connection::open(&db_path).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(|e| e.to_string())?;
+    let had_sync_clock: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_clock')", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     initialize_database(&conn)?;
+    if !had_sync_clock && prior_modified > 0 {
+        conn.execute("UPDATE sync_clock SET updated_ms=?1 WHERE id=1 AND EXISTS(SELECT 1 FROM items)", [prior_modified]).map_err(|e| e.to_string())?;
+    }
     Ok(conn)
 }
 
@@ -146,12 +157,14 @@ fn watch_database_changes(app: tauri::AppHandle) {
         loop {
             if connection.is_none() {
                 connection = database(&app).ok();
+                if let Some(conn) = connection.as_ref() { let _ = write_local_sync_clock(&app, conn); }
                 previous = None;
             }
             if let Some(conn) = connection.as_ref() {
                 match database_version(conn) {
                     Ok(version) => {
                         if previous.is_some_and(|last| last != version) {
+                            let _ = write_local_sync_clock(&app, conn);
                             let _ = app.emit("collection-changed", ());
                         }
                         previous = Some(version);
@@ -297,7 +310,33 @@ fn initialize_database(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     }
+    initialize_sync_clock(conn)?;
     Ok(())
+}
+
+fn initialize_sync_clock(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS sync_clock (id INTEGER PRIMARY KEY CHECK(id=1), updated_ms INTEGER NOT NULL); INSERT OR IGNORE INTO sync_clock VALUES (1, 0);").map_err(|e| e.to_string())?;
+    for table in ["items", "reader_notes", "item_images", "custom_tags"] {
+        for operation in ["INSERT", "UPDATE", "DELETE"] {
+            let sql = format!("CREATE TRIGGER IF NOT EXISTS sync_{table}_{operation} AFTER {operation} ON {table} BEGIN UPDATE sync_clock SET updated_ms = max(updated_ms + 1, CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)) WHERE id=1; END;");
+            conn.execute_batch(&sql).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn mark_collection_read(app: tauri::AppHandle) -> Result<(), String> {
+    let conn = database(&app)?;
+    conn.execute("UPDATE sync_clock SET updated_ms=max(updated_ms + 1, CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)) WHERE id=1", []).map_err(|e| e.to_string())?;
+    write_local_sync_clock(&app, &conn)?;
+    Ok(())
+}
+
+fn write_local_sync_clock(app: &tauri::AppHandle, conn: &Connection) -> Result<(), String> {
+    let updated_ms: i64 = conn.query_row("SELECT updated_ms FROM sync_clock WHERE id=1", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    let text = serde_json::json!({"updated_ms": updated_ms}).to_string();
+    std::fs::write(data_dir(app)?.join("collection-updated.json"), text).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]
@@ -1440,15 +1479,18 @@ fn backup_filename() -> Result<String, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_millis();
-    Ok(format!("catchlinger-{stamp}-{}.sqlite3", uuid::Uuid::new_v4()))
+    Ok(format!(
+        "catchlinger-{stamp}-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ))
 }
 
 fn export_backup_path(folder: &std::path::Path, date: &str) -> std::path::PathBuf {
     let base = format!("catchlinger-backup-{date}");
-    let mut path = folder.join(format!("{base}.sqlite3"));
+    let mut path = folder.join(format!("{base}.db"));
     let mut number = 2;
     while path.exists() {
-        path = folder.join(format!("{base}-{number}.sqlite3"));
+        path = folder.join(format!("{base}-{number}.db"));
         number += 1;
     }
     path
@@ -1549,6 +1591,64 @@ async fn export_backup(
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Serialize)]
+struct RestoreResult {
+    local_storage: std::collections::HashMap<String, String>,
+    safety_backup: String,
+    agent_restored: bool,
+}
+
+#[tauri::command]
+async fn restore_backup(app: tauri::AppHandle, local_storage: std::collections::HashMap<String, String>) -> Result<Option<RestoreResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = rfd::FileDialog::new().set_title("选择要还原的备份文件").add_filter("CatchLinger 备份", &["db", "sqlite3"]).pick_file() else { return Ok(None); };
+        let dir = data_dir(&app)?;
+        let temp = dir.join(format!(".restore-{}.db", uuid::Uuid::new_v4()));
+        let result = (|| -> Result<RestoreResult, String> {
+            let source = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| format!("无法打开备份：{e}"))?;
+            let integrity: String = source.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|_| "备份文件无法校验")?;
+            if integrity != "ok" { return Err("备份数据库损坏".into()); }
+            let version: String = source.query_row("SELECT value FROM backup_metadata WHERE key='format_version'", [], |r| r.get(0)).map_err(|_| "这不是受支持的 CatchLinger 备份")?;
+            if version != "1" { return Err("不支持此备份版本".into()); }
+            for table in ["items", "settings", "reader_notes", "custom_tags", "item_images"] {
+                let exists: bool = source.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)", [table], |r| r.get(0)).map_err(|_| "备份结构无效")?;
+                if !exists { return Err(format!("备份缺少数据表：{table}")); }
+            }
+            let storage_json: String = source.query_row("SELECT value FROM backup_metadata WHERE key='local_storage'", [], |r| r.get(0)).map_err(|_| "备份缺少界面设置")?;
+            let restored_storage = serde_json::from_str(&storage_json).map_err(|_| "备份中的界面设置无效")?;
+            let secret: Option<Vec<u8>> = source.query_row("SELECT value FROM backup_metadata WHERE key='env_local'", [], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+            source.execute("VACUUM INTO ?1", [temp.to_string_lossy().as_ref()]).map_err(|e| format!("无法准备备份：{e}"))?;
+            let staged = Connection::open(&temp).map_err(|e| e.to_string())?;
+            staged.execute_batch("DROP TABLE backup_metadata").map_err(|e| e.to_string())?;
+            initialize_database(&staged).map_err(|e| format!("备份数据库结构无效：{e}"))?;
+            let backup_dir = dir.join("backups");
+            std::fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
+            let safety = backup_dir.join(backup_filename()?);
+            write_backup(&app, &safety, &local_storage, true)?;
+            let mut target = database(&app)?;
+            // Backups without Agent settings must not clear the current configuration.
+            for key in ["deepseek_model", "ai_api_url", "mcp_enabled"] {
+                let present: bool = staged.query_row("SELECT EXISTS(SELECT 1 FROM settings WHERE key=?1)", [key], |r| r.get(0)).map_err(|e| e.to_string())?;
+                if !present {
+                    let current: Option<String> = target.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+                    if let Some(value) = current { staged.execute("INSERT INTO settings(key,value) VALUES (?1,?2)", params![key,value]).map_err(|e| e.to_string())?; }
+                }
+            }
+            let backup = rusqlite::backup::Backup::new(&staged, &mut target).map_err(|e| format!("无法开始还原：{e}"))?;
+            backup.run_to_completion(128, std::time::Duration::from_millis(50), None).map_err(|e| format!("数据库还原失败：{e}"))?;
+            drop(backup);
+            let agent_restored = secret.is_some();
+            if let Some(secret) = secret {
+                let _guard = SECRET_FILE.lock().map_err(|_| "无法还原密钥")?;
+                std::fs::write(dir.join(".env.local"), secret).map_err(|e| format!("数据库已还原，但密钥还原失败；还原前备份位于 {}：{e}", safety.display()))?;
+            }
+            Ok(RestoreResult { local_storage: restored_storage, safety_backup: safety.to_string_lossy().into_owned(), agent_restored })
+        })();
+        let _ = std::fs::remove_file(&temp);
+        result.map(Some)
+    }).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn export_browser_extension(format: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1606,10 +1706,17 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            baidu_auth::baidu_begin_authorization,
+            baidu_auth::baidu_finish_authorization,
+            baidu_auth::baidu_cancel_authorization,
+            baidu_auth::baidu_session_status,
+            baidu_auth::baidu_upload_snapshot,
+            mark_collection_read,
             local_mcp::get_mcp_settings,
             local_mcp::set_mcp_enabled,
             create_backup,
             export_backup,
+            restore_backup,
             export_browser_extension,
             export_markdown,
             export_pdf,
@@ -1647,6 +1754,17 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sync_clock_tracks_changes_transactionally() {
+        let conn = super::Connection::open_in_memory().unwrap();
+        super::initialize_database(&conn).unwrap();
+        let clock = || conn.query_row("SELECT updated_ms FROM sync_clock WHERE id=1", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(clock(), 0);
+        conn.execute_batch("BEGIN; INSERT INTO items(url,title) VALUES ('https://example.com','example'); ROLLBACK;").unwrap();
+        assert_eq!(clock(), 0);
+        conn.execute("INSERT INTO items(url,title) VALUES ('https://example.com','example')", []).unwrap();
+        assert!(clock() > 0);
+    }
     #[test]
     fn refetch_replaces_truncated_url_titles_and_preserves_edits() {
         use super::*;
@@ -1894,13 +2012,13 @@ mod tests {
         let first = super::export_backup_path(&dir, "20261130");
         assert_eq!(
             first.file_name().unwrap(),
-            "catchlinger-backup-20261130.sqlite3"
+            "catchlinger-backup-20261130.db"
         );
         std::fs::write(&first, b"existing").unwrap();
         let second = super::export_backup_path(&dir, "20261130");
         assert_eq!(
             second.file_name().unwrap(),
-            "catchlinger-backup-20261130-2.sqlite3"
+            "catchlinger-backup-20261130-2.db"
         );
         assert_eq!(std::fs::read(&first).unwrap(), b"existing");
         std::fs::remove_file(first).unwrap();
