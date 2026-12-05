@@ -424,7 +424,7 @@ async fn download_cloud(client: &reqwest::Client, token: &str, file: &CloudFile,
     Ok(bytes)
 }
 
-fn snapshot_time(path: &std::path::Path) -> Result<i64, String> {
+pub(crate) fn snapshot_time(path: &std::path::Path) -> Result<i64, String> {
     let db = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| "同步数据库无法打开")?;
     let ok: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(|_| "同步数据库校验失败")?;
     if ok != "ok" { return Err("同步数据库已损坏".into()); }
@@ -436,11 +436,13 @@ fn snapshot_time(path: &std::path::Path) -> Result<i64, String> {
 }
 
 #[tauri::command]
-pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: std::collections::HashMap<String, String>) -> Result<String, String> {
+pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: std::collections::HashMap<String, String>, mode: String) -> Result<String, String> {
     let _sync = SYNC_LOCK.lock().await;
     report_progress(&app, "正在比较本地和云端备份", None);
     let token = { let guard = SESSION.lock().map_err(|_| "无法读取授权状态")?; guard.as_ref().and_then(|s| s.access_token.clone()).ok_or("请先完成百度网盘授权")? };
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)).build().map_err(|_| "无法启动网络连接")?;
+    // Cloud downloads can take arbitrarily long when the provider throttles transfer speeds.
+    let download_client = reqwest::Client::new();
     let remote = find_cloud_file(&client, &token, CLOUD_PATH).await?;
     let remote_clock = find_cloud_file(&client, &token, CLOCK_PATH).await?;
     let dir = crate::data_dir(&app)?;
@@ -453,7 +455,7 @@ pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: 
             (None, None) => None,
             (Some(file), Some(clock)) => {
                 if clock.size > 65536 { return Err("云端时间文件过大".into()); }
-                let bytes = download_cloud(&client, &token, clock, None).await?;
+                let bytes = download_cloud(&download_client, &token, clock, None).await?;
                 Some(parse_remote_clock(&bytes, file)?)
             },
             _ => return Err("云端数据库和时间文件不完整，已停止同步".into()),
@@ -462,9 +464,10 @@ pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: 
         let decision = crate::sync_decision::decide(local_time, remote_time, remote.is_some()).map_err(str::to_string)?;
         if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
         if find_cloud_file(&client, &token, CLOUD_PATH).await? != remote || find_cloud_file(&client, &token, CLOCK_PATH).await? != remote_clock { return Err("同步期间云端数据发生变化，请重试".into()); }
-        match decision {
-            crate::sync_decision::SyncDecision::Unchanged => Ok("本地与云端已是最新".to_string()),
-            crate::sync_decision::SyncDecision::Upload => {
+        match crate::sync_decision::allow_mode(decision, &mode).map_err(str::to_string)? {
+            None => Ok("当前同步方向不允许覆盖较旧的一端，已跳过".into()),
+            Some(crate::sync_decision::SyncDecision::Unchanged) => Ok("本地与云端已是最新".to_string()),
+            Some(crate::sync_decision::SyncDecision::Upload) => {
                 report_progress(&app, "正在准备数据库快照", None);
                 observer.execute("VACUUM INTO ?1", [local.to_string_lossy().as_ref()]).map_err(|e| format!("创建本地快照失败：{e}"))?;
                 if snapshot_time(&local)? != local_time || crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
@@ -473,9 +476,9 @@ pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: 
                 publish_cloud_snapshot(&app, &client, &token, &bytes, local_time, remote_time, remote.as_ref(), remote_clock.as_ref()).await?;
                 Ok("本地数据较新，已同步到百度网盘".into())
             }
-            crate::sync_decision::SyncDecision::Download => {
+            Some(crate::sync_decision::SyncDecision::Download) => {
                 let file = remote.as_ref().ok_or("云端数据库不存在")?;
-                let bytes = download_cloud(&client, &token, file, Some(&app)).await?;
+                let bytes = download_cloud(&download_client, &token, file, Some(&app)).await?;
                 report_progress(&app, "正在校验云端数据库", None);
                 std::fs::write(&temp, bytes).map_err(|_| "无法保存云端临时数据库")?;
                 if Some(snapshot_time(&temp)?) != remote_time { return Err("云端数据库与更新时间不匹配，已停止同步".into()); }

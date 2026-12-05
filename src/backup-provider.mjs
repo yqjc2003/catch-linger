@@ -1,5 +1,5 @@
 export function isBackupProvider(value) {
-  return value === 'manual' || value === 'baidu';
+  return value === 'manual' || value === 'baidu' || value === 'webdav';
 }
 
 export function initialBackupProvider(saved, connected) {

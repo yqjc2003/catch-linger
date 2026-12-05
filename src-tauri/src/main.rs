@@ -3,6 +3,7 @@
 mod analysis;
 mod assets;
 mod baidu_auth;
+mod webdav;
 mod browser_capture;
 #[allow(dead_code)]
 mod cloud_merge;
@@ -1729,6 +1730,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            webdav::webdav_config,
+            webdav::webdav_save,
+            webdav::webdav_sync,
             baidu_auth::baidu_begin_authorization,
             baidu_auth::baidu_finish_authorization,
             baidu_auth::baidu_cancel_authorization,

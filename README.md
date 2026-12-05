@@ -52,7 +52,7 @@ The SQLite database and archived images live in the application's local data dir
 
 On Windows, the default data directory is `%LOCALAPPDATA%\catchlinger`. On first launch the app copies the database and secrets from the former `tech.sxyicheng.catchlinger` directory without overwriting existing files. The old directory is retained and continues to hold existing reading positions. Quit the previous version before upgrading.
 
-Backup restoration, WebDAV synchronization, and Microsoft account synchronization are not yet implemented. Data from the former hosted service is not automatically migrated.
+Microsoft account synchronization is not yet implemented. Data from the former hosted service is not automatically migrated.
 
 ## Capture, reading, and export
 

@@ -18,6 +18,12 @@ pub(crate) fn decide(local: i64, remote: Option<i64>, cloud_file_exists: bool) -
     }
 }
 
+/// Restrict synchronization to the configured direction. A blocked direction never overwrites either side.
+pub(crate) fn allow_mode(decision: SyncDecision, mode: &str) -> Result<Option<SyncDecision>, &'static str> {
+    if !matches!(mode, "pull" | "push" | "bidirectional") { return Err("同步方向无效"); }
+    if (mode == "pull" && decision == SyncDecision::Upload) || (mode == "push" && decision == SyncDecision::Download) { Ok(None) } else { Ok(Some(decision)) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -27,6 +33,14 @@ mod tests {
         assert_eq!(decide(1, Some(2), true), Ok(SyncDecision::Download));
         assert_eq!(decide(2, Some(2), true), Ok(SyncDecision::Unchanged));
         assert_eq!(decide(2, None, false), Ok(SyncDecision::Upload));
+    }
+    #[test]
+    fn restricts_sync_direction() {
+        assert_eq!(allow_mode(SyncDecision::Upload, "pull"), Ok(None));
+        assert_eq!(allow_mode(SyncDecision::Download, "push"), Ok(None));
+        assert_eq!(allow_mode(SyncDecision::Upload, "push"), Ok(Some(SyncDecision::Upload)));
+        assert_eq!(allow_mode(SyncDecision::Download, "pull"), Ok(Some(SyncDecision::Download)));
+        assert!(allow_mode(SyncDecision::Upload, "unknown").is_err());
     }
     #[test]
     fn rejects_inconsistent_metadata() {

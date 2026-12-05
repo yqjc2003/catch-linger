@@ -52,7 +52,7 @@ SQLite 数据库和归档图片位于应用的本地数据目录，AI 密钥保�
 
 Windows 默认数据目录为 `%LOCALAPPDATA%\catchlinger`。首次启动时会从旧目录 `tech.sxyicheng.catchlinger` 复制数据库和密钥，已存在的新文件不会被覆盖；旧目录继续保留，也用于兼容原有阅读位置。升级前请退出旧版客户端。
 
-备份恢复、WebDAV 同步和 Microsoft 账号同步尚未实现；旧托管服务的数据不会自动迁移。
+Microsoft 账号同步尚未实现；旧托管服务的数据不会自动迁移。
 
 ## 收录与阅读
 

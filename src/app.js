@@ -2,7 +2,7 @@ import { captureReadingPosition, readingScrollTop, waitForReaderImages } from '.
 import { selectionAnchor, imageAnchor, findAnnotation, annotationsAtPoint, annotationPopoverPosition } from './annotation-anchor.mjs';
 import { measureReadingText, estimateReadingProgress } from './reading-estimate.mjs';
 import { countTagItems, matchesLibraryView, toggleTag } from './library-filter.mjs';
-import { isBackupProvider, initialBackupProvider, canSyncBackup } from './backup-provider.mjs';
+import { isBackupProvider, initialBackupProvider } from './backup-provider.mjs';
 import { initColumnResize } from './column-resize.mjs';
 
 initColumnResize(document.querySelector('.workspace'));
@@ -12,8 +12,36 @@ const cloudAuthForm = document.querySelector('#cloud-auth-form');
 const backupDialog = document.querySelector('#backup-dialog');
 let baiduAuthorizationUrl = '';
 let cloudSyncReady = false;
+let webdavReady = false;
+let webdavRunning = false;
+let webdavTimer = null;
 let cloudSyncRunning = false;
 let cloudSyncTimer = null;
+let syncQueue = Promise.resolve();
+function enqueueSync(operation) {
+  const result = syncQueue.then(operation, operation);
+  syncQueue = result.catch(() => {});
+  return result;
+}
+const baiduMode = document.querySelector('#baidu-mode');
+try { const mode = localStorage.getItem('backup-mode-baidu'); if (['pull', 'push', 'bidirectional'].includes(mode)) baiduMode.value = mode; } catch { /* use default */ }
+baiduMode.addEventListener('change', () => { try { localStorage.setItem('backup-mode-baidu', baiduMode.value); } catch { /* current session */ } });
+function enabled(provider) { return document.querySelector('#' + provider + '-enabled').checked; }
+for (const provider of ['baidu', 'webdav']) {
+  const checkbox = document.querySelector('#' + provider + '-enabled');
+  let value = null;
+  try { value = localStorage.getItem('backup-enabled-' + provider); } catch { /* use migration default */ }
+  checkbox.checked = value === null ? savedProviderMigration(provider) : value === 'true';
+  checkbox.addEventListener('change', () => {
+    try { localStorage.setItem('backup-enabled-' + provider, String(checkbox.checked)); } catch { /* current session */ }
+    updateBackupProvider();
+    if (checkbox.checked) { if (provider === 'baidu') runCloudSync(); else runWebdavSync(); }
+    else { if (provider === 'baidu') clearTimeout(cloudSyncTimer); else clearTimeout(webdavTimer); }
+  });
+}
+function savedProviderMigration(provider) {
+  try { return localStorage.getItem('backup-provider') === provider; } catch { return false; }
+}
 let savedBackupProvider = null;
 try { savedBackupProvider = localStorage.getItem('backup-provider'); } catch { /* 默认使用手工备份 */ }
 let backupProviderChosen = isBackupProvider(savedBackupProvider);
@@ -22,7 +50,12 @@ function updateBackupProvider() {
   const selected = document.querySelector('input[name="backup-provider"]:checked')?.value || 'manual';
   document.querySelector('#backup-form').hidden = selected !== 'manual';
   cloudAuthForm.hidden = selected !== 'baidu';
-  document.querySelector('#baidu-provider-state').textContent = cloudSyncReady ? (selected === 'baidu' ? '已连接 · 每小时自动同步' : '已连接 · 当前未启用') : '连接后自动同步';
+  document.querySelector('#webdav-form').hidden = selected !== 'webdav';
+  document.querySelector('#webdav-provider-state').textContent = webdavReady ? (enabled('webdav') ? '已配置 · 每小时自动备份' : '已配置 · 自动备份已关闭') : '配置后自动同步';
+  document.querySelector('#webdav-provider-badge').textContent = webdavReady ? '已配置' : '未连接';
+  document.querySelector('#webdav-provider-badge').classList.toggle('is-connected', webdavReady);
+  document.querySelector('#webdav-sync').disabled = !webdavReady || webdavRunning;
+  document.querySelector('#baidu-provider-state').textContent = cloudSyncReady ? (enabled('baidu') ? '已连接 · 每小时自动同步' : '已连接 · 自动同步已关闭') : '连接后自动同步';
   document.querySelector('#baidu-provider-badge').textContent = cloudSyncReady ? '已连接' : '未连接';
   document.querySelector('#baidu-provider-badge').classList.toggle('is-connected', cloudSyncReady);
   document.querySelector('#cloud-authorize').textContent = cloudSyncReady ? '重新连接' : '连接百度网盘';
@@ -32,8 +65,6 @@ document.querySelectorAll('input[name="backup-provider"]').forEach((radio) => ra
   backupProviderChosen = true;
   try { localStorage.setItem('backup-provider', radio.value); } catch { /* 当前会话仍可使用 */ }
   updateBackupProvider();
-  if (radio.value !== 'baidu') { clearTimeout(cloudSyncTimer); cloudSyncTimer = null; }
-  if (radio.value === 'baidu' && cloudSyncReady) runCloudSync();
 }));
 window.__TAURI__.event.listen('baidu-sync-progress', ({ payload }) => {
   if (!cloudSyncRunning) return;
@@ -49,7 +80,7 @@ window.__TAURI__.event.listen('baidu-sync-progress', ({ payload }) => {
   }
 });
 async function runCloudSync() {
-  if (!canSyncBackup(document.querySelector('input[name="backup-provider"]:checked')?.value, cloudSyncReady, cloudSyncRunning)) return;
+  if (!cloudSyncReady || cloudSyncRunning) return;
   clearTimeout(cloudSyncTimer);
   cloudSyncTimer = null;
   cloudSyncRunning = true;
@@ -60,13 +91,13 @@ async function runCloudSync() {
   document.querySelector('#cloud-progress').removeAttribute('value');
   document.querySelector('#cloud-progress-percent').textContent = '';
   status.textContent = '正在比较本地和云端备份…';
-  try { status.textContent = await invoke('baidu_upload_snapshot', { localStorage: snapshotLocalStorage() }); }
+  try { status.textContent = await enqueueSync(() => invoke('baidu_upload_snapshot', { localStorage: snapshotLocalStorage(), mode: baiduMode.value })); }
   catch (error) { status.textContent = `同步失败：${error}`; libraryMessage.textContent = status.textContent; }
   finally {
     cloudSyncRunning = false;
     button.disabled = !cloudSyncReady;
     document.querySelector('#cloud-progress-container').hidden = true;
-    if (canSyncBackup(document.querySelector('input[name="backup-provider"]:checked')?.value, cloudSyncReady, false)) {
+    if (enabled('baidu') && cloudSyncReady) {
       cloudSyncTimer = setTimeout(runCloudSync, 60 * 60 * 1000);
     }
   }
@@ -75,6 +106,7 @@ window.__TAURI__.event.listen('baidu-authorization-result', (event) => {
   const status = document.querySelector('#cloud-auth-status');
   if (event.payload === 'ok') {
     cloudSyncReady = true;
+    document.querySelector('#baidu-enabled').checked = true; try { localStorage.setItem('backup-enabled-baidu', 'true'); } catch { /* current session */ }
     updateBackupProvider();
     document.querySelector('#cloud-upload').disabled = false;
     document.querySelector('#cloud-auth-step').hidden = true;
@@ -107,10 +139,42 @@ document.querySelector('#cloud-auth-external').addEventListener('click', async (
 });
 document.querySelector('#cloud-auth-finish').addEventListener('click', async () => {
   const status = document.querySelector('#cloud-auth-status');
-  try { await invoke('baidu_finish_authorization', { callbackUrl: document.querySelector('#cloud-callback').value }); document.querySelector('#cloud-callback').value = ''; cloudSyncReady = true; updateBackupProvider(); document.querySelector('#cloud-auth-step').hidden = true; status.textContent = '授权成功，正在同步。'; await runCloudSync(); }
+  try { await invoke('baidu_finish_authorization', { callbackUrl: document.querySelector('#cloud-callback').value }); document.querySelector('#cloud-callback').value = ''; cloudSyncReady = true; document.querySelector('#baidu-enabled').checked = true; try { localStorage.setItem('backup-enabled-baidu', 'true'); } catch { /* current session */ } updateBackupProvider(); document.querySelector('#cloud-auth-step').hidden = true; status.textContent = '授权成功，正在同步。'; await runCloudSync(); }
   catch (error) { status.textContent = String(error); }
 });
 document.querySelector('#cloud-upload').addEventListener('click', runCloudSync);
+async function runWebdavSync() {
+  if (!webdavReady || webdavRunning) return;
+  clearTimeout(webdavTimer); webdavRunning = true; updateBackupProvider();
+  const status = document.querySelector('#webdav-status');
+  status.textContent = '正在同步 WebDAV…';
+  try { status.textContent = await enqueueSync(() => invoke('webdav_sync', { localStorage: snapshotLocalStorage() })); }
+  catch (error) { status.textContent = `同步失败：${error}`; libraryMessage.textContent = status.textContent; }
+  finally {
+    webdavRunning = false; updateBackupProvider();
+    if (enabled('webdav') && webdavReady) webdavTimer = setTimeout(runWebdavSync, 60 * 60 * 1000);
+  }
+}
+document.querySelector('#webdav-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('[type=submit]');
+  const status = document.querySelector('#webdav-status');
+  button.disabled = true; status.textContent = '正在测试连接…';
+  try {
+    await invoke('webdav_save', { url: document.querySelector('#webdav-url').value, username: document.querySelector('#webdav-username').value, password: document.querySelector('#webdav-password').value, allowInvalidCert: document.querySelector('#webdav-insecure').checked, mode: document.querySelector('#webdav-mode').value });
+    document.querySelector('#webdav-password').value = ''; webdavReady = true; document.querySelector('#webdav-enabled').checked = true; try { localStorage.setItem('backup-enabled-webdav', 'true'); } catch { /* current session */ } updateBackupProvider();
+    status.textContent = '连接成功，配置已保存。'; await runWebdavSync();
+  } catch (error) { status.textContent = `连接失败：${error}`; }
+  finally { button.disabled = false; }
+});
+document.querySelector('#webdav-sync').addEventListener('click', runWebdavSync);
+const webdavInit = invoke('webdav_config').then((config) => {
+  document.querySelector('#webdav-url').value = config.url;
+  document.querySelector('#webdav-username').value = config.username;
+  document.querySelector('#webdav-insecure').checked = config.allow_invalid_cert;
+  document.querySelector('#webdav-mode').value = config.mode;
+  webdavReady = config.configured; updateBackupProvider();
+}).catch((error) => { document.querySelector('#webdav-status').textContent = `读取配置失败：${error}`; });
 document.querySelector('#open-extension').addEventListener('click', () => {
   document.querySelector('#settings-menu').open = false;
   document.querySelector('#extension-dialog').showModal();
@@ -894,9 +958,17 @@ form.addEventListener('submit', async (event) => {
 });
 refreshSettings().catch((error) => { showSettingsFeedback('settings', String(error)); });
 refresh().catch((error) => { libraryMessage.textContent = String(error); });
-invoke('baidu_session_status').then((ready) => {
-  if (ready) { cloudSyncReady = true; if (!backupProviderChosen) document.querySelector(`input[name="backup-provider"][value="${initialBackupProvider(savedBackupProvider, ready)}"]`).checked = true; updateBackupProvider(); runCloudSync(); }
-}).catch((error) => { libraryMessage.textContent = `无法恢复百度授权：${error}`; });
+Promise.all([webdavInit, invoke('baidu_session_status').then((ready) => {
+  if (ready) { cloudSyncReady = true; if (!backupProviderChosen) document.querySelector(`input[name="backup-provider"][value="${initialBackupProvider(savedBackupProvider, ready)}"]`).checked = true; updateBackupProvider(); }
+}).catch((error) => { libraryMessage.textContent = `无法恢复百度授权：${error}`; })]).then(async () => {
+  const targets = [
+    { ready: enabled('baidu') && cloudSyncReady, mode: baiduMode.value, run: runCloudSync },
+    { ready: enabled('webdav') && webdavReady, mode: document.querySelector('#webdav-mode').value, run: runWebdavSync },
+  ];
+  const order = { pull: 0, bidirectional: 1, push: 2 };
+  targets.sort((a, b) => order[a.mode] - order[b.mode]);
+  for (const target of targets) if (target.ready) await target.run();
+});
 window.__TAURI__.event.listen('collection-changed', () => { refresh().catch((error) => { libraryMessage.textContent = String(error); }); });
 window.addEventListener('focus', () => { refresh().catch((error) => { libraryMessage.textContent = String(error); }); });
 
