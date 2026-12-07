@@ -121,7 +121,10 @@ async fn api_json(response: reqwest::Response) -> Result<serde_json::Value, Stri
     let status = response.status();
     let value: serde_json::Value = response.json().await.map_err(|_| "百度网盘返回了无效响应")?;
     if !status.is_success() { return Err(format!("百度网盘请求失败：HTTP {status}")); }
-    if let Some(n) = value.get("errno").and_then(|v| v.as_i64()) { if n != 0 { return Err(format!("百度网盘请求失败，错误码 {n}")); } }
+    if let Some(n) = value.get("errno").and_then(|v| v.as_i64()) { if n != 0 {
+        if n == 20020 { return Err("百度网盘拒绝访问该路径（错误码 20020），请检查开放平台应用名称与授权目录是否一致".into()); }
+        return Err(format!("百度网盘请求失败，错误码 {n}"));
+    } }
     if value.get("error_code").is_some() { return Err("百度网盘授权或接口调用失败，请重新授权".into()); }
     Ok(value)
 }
@@ -152,7 +155,7 @@ async fn upload_bytes(app: Option<&tauri::AppHandle>, client: &reqwest::Client, 
     let pre = api_json(client.post(file_api)
         .query(&[("method", "precreate"), ("access_token", token)])
         .form(&[("path", remote), ("size", size.as_str()), ("isdir", "0"), ("autoinit", "1"), ("rtype", "0"), ("block_list", blocks.as_str())])
-        .send().await.map_err(|_| "预上传请求失败")?).await?;
+        .send().await.map_err(|_| "预上传请求失败")?).await.map_err(|e| format!("预上传 {remote} 失败：{e}"))?;
     let upload_id = pre.get("uploadid").and_then(|v| v.as_str()).ok_or("百度未返回上传标识")?;
     let needed = pre.get("block_list").and_then(|v| v.as_array()).ok_or("百度未返回分片列表")?;
     if is_database { report_optional(app, "正在上传数据库", Some(0)); }
@@ -168,7 +171,7 @@ async fn upload_bytes(app: Option<&tauri::AppHandle>, client: &reqwest::Client, 
         let response = api_json(client.post(upload_api)
             .query(&[("method", "upload"), ("access_token", token), ("type", "tmpfile"), ("path", remote), ("uploadid", upload_id), ("partseq", partseq.as_str())])
             .header(reqwest::header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}")).body(body)
-            .send().await.map_err(|_| "上传分片失败")?).await?;
+            .send().await.map_err(|_| "上传分片失败")?).await.map_err(|e| format!("上传 {remote} 的分片失败：{e}"))?;
         if response.get("md5").and_then(|v| v.as_str()) != Some(hashes[index].as_str()) { return Err("上传分片校验失败".into()); }
         if is_database { report_optional(app, "正在上传数据库", Some((((completed + 1) * 100) / needed.len()) as u8)); }
     }
@@ -177,7 +180,7 @@ async fn upload_bytes(app: Option<&tauri::AppHandle>, client: &reqwest::Client, 
     let created = api_json(client.post(file_api)
         .query(&[("method", "create"), ("access_token", token)])
         .form(&[("path", remote), ("size", size.as_str()), ("isdir", "0"), ("rtype", "0"), ("uploadid", upload_id), ("block_list", blocks.as_str())])
-        .send().await.map_err(|_| "创建云端文件失败")?).await?;
+        .send().await.map_err(|_| "创建云端文件失败")?).await.map_err(|e| format!("创建 {remote} 失败：{e}"))?;
     if created.get("path").and_then(|v| v.as_str()) != Some(remote) { return Err("百度未按固定名称保存文件，请检查网盘中的重复文件".into()); }
     created.get("fs_id").and_then(|v| v.as_u64()).ok_or("百度未返回已上传文件编号".into())
 }
@@ -262,7 +265,7 @@ async fn rename_cloud_file_at(client: &reqwest::Client, token: &str, source: &st
     if old.is_none() && new.as_ref().is_some_and(|file| file.fs_id == expected.fs_id && file.size == expected.size) {
         return new.ok_or("网盘重命名结果无效".into());
     }
-    request_result?;
+    request_result.map_err(|e| format!("重命名 {source} 为 {target} 失败：{e}"))?;
     Err("网盘重命名结果未能确认，请检查云端文件".into())
 }
 

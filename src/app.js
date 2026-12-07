@@ -192,7 +192,7 @@ async function runCloudSync() {
   document.querySelector('#cloud-progress-percent').textContent = '';
   status.textContent = '正在比较本地和云端备份…';
   try { status.textContent = await enqueueSync(() => invoke('baidu_upload_snapshot', { localStorage: snapshotLocalStorage(), mode: baiduMode.value })); }
-  catch (error) { status.textContent = `同步失败：${error}`; libraryMessage.textContent = status.textContent; }
+  catch (error) { const message = String(error); status.textContent = message.startsWith('同步失败：') ? message : `同步失败：${message}`; libraryMessage.textContent = status.textContent; }
   finally {
     cloudSyncRunning = false;
     button.disabled = !cloudSyncReady;
@@ -304,6 +304,7 @@ const settingsForm = document.querySelector('#ai-form');
 const items = document.querySelector('#items');
 const message = document.querySelector('#message');
 const libraryMessage = document.querySelector('#library-message');
+document.querySelector('#library-notice-dismiss').addEventListener('click', () => { libraryMessage.textContent = ''; });
 document.querySelector('#backup-now').addEventListener('click', () => {
   document.querySelector('#settings-menu').open = false;
   document.querySelector('#backup-form').reset();

@@ -977,6 +977,26 @@ fn article_outline_and_text(body: &str) -> (Vec<String>, String) {
             Event::End(TagEnd::CodeBlock) => skip_code = false,
             Event::Start(Tag::Image { .. }) => image_depth += 1,
             Event::End(TagEnd::Image) => image_depth = image_depth.saturating_sub(1),
+            Event::Html(value) if !skip_code && image_depth == 0 => {
+                let document = Html::parse_fragment(&value);
+                for node in document.root_element().descendants() {
+                    let Some(value) = node.value().as_text() else { continue };
+                    if node.ancestors().filter_map(scraper::ElementRef::wrap).any(|parent| {
+                        matches!(parent.value().name(), "script" | "style" | "template" | "noscript")
+                    }) { continue; }
+                    let value = strip_resource_urls(value);
+                    let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if value.is_empty() { continue; }
+                    if let Some(ref mut current) = heading {
+                        if !current.is_empty() { current.push(' '); }
+                        current.extend(value.chars().take(200usize.saturating_sub(current.chars().count())));
+                    } else if text.chars().count() < 18_000 {
+                        if !text.is_empty() && !text.ends_with(char::is_whitespace) { text.push(' '); }
+                        text.extend(value.chars().take(18_000usize.saturating_sub(text.chars().count())));
+                    }
+                }
+                if heading.is_none() && !text.is_empty() && !text.ends_with('\n') { text.push('\n'); }
+            }
             Event::Text(value) | Event::Code(value) if !skip_code && image_depth == 0 => {
                 let value = strip_resource_urls(&value);
                 if let Some(ref mut current) = heading { current.extend(value.chars().take(200usize.saturating_sub(current.chars().count()))); }
@@ -986,6 +1006,7 @@ fn article_outline_and_text(body: &str) -> (Vec<String>, String) {
             _ => {}
         }
     }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (headings, text)
 }
 
@@ -1027,7 +1048,8 @@ fn prepare_ai_request(model: &str, title: &str, body: &str, tags: &[String], sys
     // Leave enough room for reasoning models to produce both thinking and JSON.
     let output = (context / 2).clamp(64, 2048);
     let budget = context.saturating_sub(output).saturating_sub(256);
-    let (all_headings, plain) = if is_article { article_outline_and_text(body) } else { (Vec::new(), strip_resource_urls(&prefix_chars(body, 18_000))) };
+    let (mut all_headings, plain) = article_outline_and_text(body);
+    if !is_article { all_headings.clear(); }
     let mut title = prefix_chars(title, 500);
     let mut headings = Vec::new();
     let mut heading_bytes = 0;
@@ -1053,7 +1075,7 @@ fn prepare_ai_request(model: &str, title: &str, body: &str, tags: &[String], sys
     }
     let excerpt: String = chars[..low].iter().collect();
     // Preserve AI formatting only when the complete original and its output can fit.
-    let formatting = is_article && !contains_resource_references(body) && body.len() <= output / 2 && request_size(&make(&title, body, &headings, &selected_tags, true)) <= budget;
+    let formatting = is_article && !body.contains(['\n', '\r']) && !contains_resource_references(body) && body.len() <= output / 2 && request_size(&make(&title, body, &headings, &selected_tags, true)) <= budget;
     let request = make(&title, if formatting { body } else { &excerpt }, &headings, &selected_tags, formatting);
     Ok((request, formatting, low < chars.len() || chars.len() >= 18_000))
 }
@@ -1606,6 +1628,43 @@ mod tests {
         assert!(input.contains("正文"));
         assert!(!formatted);
         assert!(body.contains("https://private.example/image.png"));
+    }
+
+    #[test]
+    fn prompt_extracts_readable_text_from_html_heavy_project_readme() {
+        let body = format!(
+            "<div><p><strong>数据库管理工具</strong></p>{}<p>支持 <a href=\"https://example.com/docs\">多种数据库</a>。</p><script>忽略脚本</script><style>忽略样式</style></div>\n\n## 功能\n\n正文与 [文档](https://example.com/docs)。",
+            "<p><img src=\"https://example.com/image.png\" alt=\"图片\" /></p>".repeat(500)
+        );
+        for is_article in [false, true] {
+            let (request, formatted, _) = prepare_ai_request("model", "项目", &body, &[], DEFAULT_AI_SYSTEM_PROMPT, is_article, 8192).unwrap();
+            let input: serde_json::Value = serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+            let content = input["content"].as_str().unwrap();
+            assert!(content.contains("数据库管理工具"));
+            assert!(content.contains("多种数据库"));
+            assert!(content.contains("正文与 文档"));
+            for unwanted in ["<p", "</p>", "<img", "example.com", "忽略脚本", "忽略样式", "\n\n\n"] {
+                assert!(!content.contains(unwanted), "unexpected {unwanted} in {content}");
+            }
+            assert!(!formatted);
+        }
+        assert!(body.contains("<img src="));
+    }
+
+    #[test]
+    fn prompt_content_removes_line_breaks_without_joining_words() {
+        let body = "第一段。\r\n\r\n第二段。\n\n<div><p>第三段。</p>\n<p>第四段。</p></div>";
+        for is_article in [false, true] {
+            let (request, _, _) = prepare_ai_request("model", "标题", body, &[], DEFAULT_AI_SYSTEM_PROMPT, is_article, 8192).unwrap();
+            let input: serde_json::Value = serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+            let content = input["content"].as_str().unwrap();
+            assert_eq!(content, "第一段。 第二段。 第三段。 第四段。");
+            assert!(!request["messages"][1]["content"].as_str().unwrap().contains("\\n"));
+        }
+        let (request, formatted, _) = prepare_ai_request("model", "标题", "第一行\n第二行", &[], DEFAULT_AI_SYSTEM_PROMPT, true, 8192).unwrap();
+        let input: serde_json::Value = serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(input["content"], "第一行 第二行");
+        assert!(!formatted);
     }
 
     #[test]

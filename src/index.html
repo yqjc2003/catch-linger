@@ -55,7 +55,11 @@
       </div>
     </div>
     <label class="search-label"><span class="sr-only">搜索标题、标签和正文</span><input id="search" type="search" placeholder="搜索标题、标签和正文"></label>
-    <p id="library-message" role="status"></p>
+    <div class="library-notice">
+      <span class="library-notice-icon" aria-hidden="true">!</span>
+      <p id="library-message" role="status" aria-live="polite"></p>
+      <button id="library-notice-dismiss" type="button" aria-label="关闭提示" title="关闭提示">×</button>
+    </div>
     <div id="items"></div>
   </main>
   <div class="column-resizer column-resizer-library" role="separator" aria-label="调整列表和阅读区宽度" aria-orientation="vertical" aria-controls="reader" tabindex="0" title="拖动调整列表和阅读区宽度"></div>
