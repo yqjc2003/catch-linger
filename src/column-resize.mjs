@@ -17,7 +17,7 @@ export function initColumnResize(workspace) {
 
   function apply() {
     const available = workspace.clientWidth;
-    const compact = window.matchMedia('(max-width: 820px)').matches;
+    const compact = window.matchMedia('(max-width: 1000px)').matches;
     const sidebar = clamp(widths.sidebar, 110, available - (compact ? 180 : 420));
     const library = clamp(widths.library, 200, available - sidebar - 220);
     workspace.style.setProperty('--sidebar-width', `${sidebar}px`);

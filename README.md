@@ -64,7 +64,9 @@ Edit Markdown, annotate text, code and images, and review notes by article. Expo
 
 ## AI, privacy, and backups
 
-An OpenAI-compatible API URL, model, and key are optional. Extraction still works without AI or when a request fails. Analysis sends the title, up to 18,000 characters of page content, and existing tags to the configured service. For HTTP 401, 403, 429, 503 or security challenges, the service may receive the complete original URL, including query parameters, to generate a summary; access to the page depends on the service.
+An OpenAI-compatible API URL, model, key, and custom system prompt are configurable; local Ollama does not require a key. Extraction still works without AI or when a request fails. Analysis sends the title, article H1/H2 headings, an opening text excerpt, and all existing tags within an estimated context budget, omitting image and link URLs from the article content; the complete article and images stay local. For Ollama, the active model context is preferred, with a conservative fallback when unavailable. Space is reserved for output, and context-limit errors trigger a smaller retry. If all tags and the system prompt cannot fit, the app asks for a larger context or a shorter prompt rather than silently omitting tags. If a local model exhausts its output on thinking without returning a result, a retry requests thinking to be disabled.
+
+The AI diagnostics popup is off by default and can be enabled in AI settings. Prompt and response details remain in memory for the current session and are cleared when diagnostics is disabled. A redacted local diagnostic log remains available without storing prompts, response bodies, or API keys.
 
 Automatic backups run at startup and every five minutes, keeping the latest 30. They include AI and MCP settings and keys; manual exports exclude agent settings by default, with an option to include them. The stdio MCP log at `logs/cl-mcp.log` omits URL queries and fragments but can contain paths.
 

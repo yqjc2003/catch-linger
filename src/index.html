@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CatchLinger</title><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
 <body>
 <div class="workspace">
-  <nav class="sidebar" aria-label="收藏导航">
+  <nav id="sidebar" class="sidebar" aria-label="收藏导航">
     <button id="show-library" class="brand-button" type="button"><span class="brand-name">CatchLinger</span><span class="brand-subtitle">Catch and Linger</span></button>
     <div class="navigation">
       <button class="nav-item active" type="button" data-view="unread"><span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M9.5 19.5v-6h5v6"/></svg>首页</span><span id="count-unread"></span></button>
@@ -38,7 +38,7 @@
   <div class="column-resizer column-resizer-sidebar" role="separator" aria-label="调整导航栏宽度" aria-orientation="vertical" aria-controls="library" tabindex="0" title="拖动调整导航栏宽度"></div>
   <main id="library" class="library-content" aria-labelledby="list-heading">
     <div class="library-toolbar">
-      <div class="list-title"><h1 id="list-heading">首页</h1><span id="count"></span></div>
+      <div class="list-title"><button class="sidebar-toggle" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><h1 id="list-heading">首页</h1><span id="count"></span></div>
       <div class="top-actions">
         <button id="open-add" class="icon-button add-button" type="button" aria-label="添加收藏" title="添加收藏">＋</button>
         <details id="library-settings-menu" class="library-settings-menu">
@@ -63,7 +63,7 @@
     <div id="reader-placeholder" class="reader-placeholder"><svg class="placeholder-symbol" viewBox="0 0 40 40" aria-hidden="true"><path d="M10 4.5h13l7 7v24H10z M23 4.5v7h7 M15 18h10 M15 23h10 M15 28h7"/></svg><h2>选择一条收藏</h2></div>
     <div id="reader-content" hidden>
       <div class="reader-actions">
-        <button id="back" class="reader-icon-button" type="button" aria-label="关闭阅读" title="关闭阅读"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+        <button class="sidebar-toggle" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="back" class="reader-icon-button" type="button" aria-label="关闭阅读" title="关闭阅读"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
         <div class="reader-action-group">
           <button id="edit-reader-body" class="reader-icon-button" type="button" aria-label="编辑原文" title="编辑原文" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4"/></svg></button>
           <button id="toggle-fullscreen" class="reader-icon-button" type="button" aria-pressed="false" aria-label="展开阅读区" title="展开阅读区">
@@ -88,12 +88,17 @@
           </details>
         </div>
       </div>
-      <p id="reader-status" role="status"></p>
+      <p id="reader-context" class="reader-context" role="status" hidden>当前文章不在此列表中，阅读内容仍然保留。</p>
+      <section id="reader-notice" class="reader-notice" hidden>
+        <span class="reader-notice-icon" aria-hidden="true">!</span>
+        <div class="reader-notice-content"><div role="status" aria-live="polite"><strong id="reader-notice-title"></strong><p id="reader-status"></p></div><div id="reader-notice-actions" class="reader-notice-actions" hidden><button id="reader-notice-ai" type="button">检查 AI 设置</button><button id="reader-notice-edit" type="button">编辑摘要与标签</button></div></div>
+        <button id="reader-notice-dismiss" class="reader-notice-dismiss" type="button" aria-label="关闭提示" title="关闭提示">×</button>
+      </section>
       <article class="reading-page" id="reading-page" aria-labelledby="reader-title">
         <h1 id="reader-title"></h1><p id="reader-url-container" class="reader-url"><a id="reader-url" href="#"></a></p>
         <button id="open-reader-link" class="text-button reader-link" type="button" hidden>打开原网页 ↗</button>
         <section id="reader-summary" class="reader-summary" aria-labelledby="reader-summary-heading" hidden><h2 id="reader-summary-heading">简介</h2><p id="reader-summary-text"></p></section>
-        <form id="reader-editor" class="reader-editor" hidden><label for="reader-editor-input">编辑原文（Markdown）</label><textarea id="reader-editor-input" rows="20" spellcheck="false"></textarea><p class="hint">保存后会重新排版；已有图片和批注会保留。</p><div class="reader-editor-actions"><button id="cancel-reader-edit" type="button">取消</button><button id="save-reader-edit" type="submit">保存修改</button></div><p id="reader-edit-message" role="status"></p></form><div id="reader-body" class="reader-body"></div>
+        <form id="reader-editor" class="reader-editor" hidden><div class="reader-editor-heading"><label for="reader-editor-input">编辑原文（Markdown）</label><span id="reader-edit-dirty" role="status">没有未保存的修改</span></div><textarea id="reader-editor-input" rows="20" spellcheck="false"></textarea><p class="hint">保存后会重新排版；已有图片和批注会保留。</p><div class="reader-editor-actions"><button id="cancel-reader-edit" type="button">取消</button><button id="save-reader-edit" type="submit">保存修改</button></div><p id="reader-edit-message" role="status"></p></form><div id="reader-body" class="reader-body"></div>
         <div id="reader-empty" class="reader-empty" hidden><p>暂无保存的正文，请通过标题下的链接访问原网页。</p><button id="retry-reader-content" class="text-button" type="button">尝试重新获取正文</button></div>
         <section class="notes-section"><h2>阅读笔记</h2><p class="hint">选择正文或代码，或在图片上点击右键，然后选择“添加批注”。</p><form id="note-form"><label for="note-input">记录你的想法</label><textarea id="note-input" maxlength="10000" rows="3" required></textarea><button type="submit">保存笔记</button></form><p id="note-message" role="status"></p><div id="notes"></div></section>
       </article>
@@ -119,8 +124,7 @@
     <div><label>标签<input name="tags" placeholder="手工输入标签，多个标签用逗号分隔" autocomplete="off" aria-describedby="add-tags-hint"></label><p id="add-tags-hint" class="hint">点击已有标签可多选，再次点击取消；也可以输入新标签。</p><div id="add-tag-choices" class="tag-choices" role="group" aria-label="选择已有标签"></div></div>
     <label id="note-body-field" hidden>文章内容（支持 Markdown）<textarea name="body" rows="12"></textarea></label>
     <p class="hint">AI 仅从已有标签中选择；没有合适标签时留空。你也可以手工修改。</p>
-    <div><button type="submit">保存收藏</button></div>
-  </form><p id="message" role="status"></p>
+  </form><div class="add-dialog-footer"><p id="message" role="status"></p><div><button id="cancel-add" type="button">取消</button><button type="submit" form="add-form">保存收藏</button></div></div>
 </dialog>
 <dialog id="create-tag-dialog" aria-labelledby="create-tag-heading">
   <div class="dialog-head"><h2 id="create-tag-heading">添加标签</h2><button id="close-create-tag" class="text-button" type="button" aria-label="关闭">✕</button></div>
@@ -141,13 +145,13 @@
 <dialog id="backup-dialog" aria-labelledby="backup-heading">
   <div class="dialog-head"><h2 id="backup-heading">备份与同步</h2><button id="close-backup" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <div class="backup-body">
-    <fieldset class="backup-providers"><legend>选择位置进行配置（各位置可同时启用）</legend>
+    <fieldset class="backup-providers"><legend>选择要配置的备份位置（各位置可同时启用）</legend>
       <label class="backup-provider"><input type="radio" name="backup-provider" value="baidu"><span class="provider-icon provider-baidu" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="8" cy="10" r="3"/><circle cx="15" cy="7" r="3.2"/><circle cx="22" cy="9" r="3"/><circle cx="26" cy="15" r="2.6"/><path d="M6 21c0-4 4-7 8-7s5 2 7 4c2 1 5 2 5 5 0 4-4 5-8 4-3-1-5-1-8 0-3 0-4-3-4-6z"/></svg></span><span class="provider-copy"><strong>百度网盘</strong><small id="baidu-provider-state">连接后自动同步</small></span><span class="provider-badge" id="baidu-provider-badge">未连接</span></label>
       <label class="backup-provider is-disabled"><input type="radio" name="backup-provider" value="onedrive" disabled><span class="provider-icon provider-onedrive" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 23h20a5 5 0 0 0 0-10 9 9 0 0 0-16-1A6 6 0 0 0 5 23z"/></svg></span><span class="provider-copy"><strong>OneDrive</strong></span><span class="provider-soon">即将支持</span></label>
       <label class="backup-provider is-disabled"><input type="radio" name="backup-provider" value="dropbox" disabled><span class="provider-icon provider-dropbox" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M9 5 2 10l7 5 7-5-7-5zm14 0-7 5 7 5 7-5-7-5zM2 20l7 5 7-5-7-5-7 5zm21-5-7 5 7 5 7-5-7-5zM9 27l7 4 7-4-7-5-7 5z"/></svg></span><span class="provider-copy"><strong>Dropbox</strong></span><span class="provider-soon">即将支持</span></label>
       <label class="backup-provider is-disabled"><input type="radio" name="backup-provider" value="google" disabled><span class="provider-icon provider-google" aria-hidden="true"><svg viewBox="0 0 32 32"><path fill="#4285f4" d="M10 24h17l-3 5H7z"/><path fill="#34a853" d="M2 23 13 4h6L8 23l-2 4z"/><path fill="#fbbc04" d="M13 4h6l11 19h-6z"/></svg></span><span class="provider-copy"><strong>Google Drive</strong></span><span class="provider-soon">即将支持</span></label>
       <label class="backup-provider"><input type="radio" name="backup-provider" value="webdav"><span class="provider-icon provider-webdav" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 6h20v7H6zm0 9h20v7H6zm0 9h20v4H6z"/><circle cx="23" cy="9.5" r="1" fill="#fff"/><circle cx="23" cy="18.5" r="1" fill="#fff"/></svg></span><span class="provider-copy"><strong>WebDAV</strong><small id="webdav-provider-state">配置后自动同步</small></span><span class="provider-badge" id="webdav-provider-badge">未连接</span></label>
-      <label class="backup-provider"><input type="radio" name="backup-provider" value="manual" checked><span class="provider-icon provider-manual" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 7h22v17H5zM10 11h12M10 16h12M10 21h7"/></svg></span><span class="provider-copy"><strong>无</strong><small>手动导出或还原备份文件</small></span><span class="provider-badge provider-badge-neutral">本地备份</span></label>
+      <label class="backup-provider"><input type="radio" name="backup-provider" value="manual" checked><span class="provider-icon provider-manual" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 7h22v17H5zM10 11h12M10 16h12M10 21h7"/></svg></span><span class="provider-copy"><strong>本地备份</strong><small>手动导出或还原备份文件</small></span><span class="provider-badge provider-badge-neutral">本地备份</span></label>
     </fieldset>
     <form id="backup-form" class="backup-actions"><div class="backup-action-heading"><div><strong>手工备份</strong><p class="hint">将备份保存到本机，或选择备份文件还原。</p></div></div><label class="mcp-switch backup-agent"><input id="backup-agent" type="checkbox">导出时包含 Agent 配置</label><p class="hint backup-agent-hint">包括 AI 模型、API 密钥和本地 MCP 设置。</p><div class="backup-buttons"><button id="submit-backup" class="backup-primary" type="submit">导出备份</button><button id="restore-backup" class="backup-secondary" type="button">从备份还原</button></div><div id="backup-result" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>备份导出成功</strong><span class="backup-result-label">保存位置</span><span id="backup-path" class="backup-result-path"></span></div></div><p id="backup-message" class="backup-error" role="alert" hidden></p></form>
     <form id="webdav-form" class="backup-actions" hidden>
@@ -174,7 +178,7 @@
   <div class="dialog-head"><h2 id="reader-settings-heading">阅读设置</h2><button id="close-reader-settings" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <div class="reading-settings">
     <label>字体<select id="reader-font"><option value="serif">宋体</option><option value="sans">黑体</option><option value="kai">楷体</option></select></label>
-    <label>字号 <span id="size-value">18 px</span><input id="reader-size" type="range" min="14" max="30" step="1" value="18"></label>
+    <label>字号 <span id="size-value">15 px</span><input id="reader-size" type="range" min="14" max="30" step="1" value="15"></label>
     <label>文字颜色<input id="reader-color" type="color" value="#242b27"></label>
     <label>背景<select id="reader-theme"><option value="white">纯白</option><option value="eye">护眼</option><option value="paper">纸张</option><option value="kindle">Kindle 电子屏</option></select></label>
   </div>
@@ -183,14 +187,19 @@
   <div class="dialog-head"><h2 id="ai-heading">AI 设置</h2><button id="close-ai" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <form id="ai-form" class="stack">
     <label>API 地址前缀<input name="apiUrl" type="url" placeholder="https://api.openai.com/v1" required></label>
-    <p class="hint">使用 OpenAI 兼容接口，例如 https://api.openai.com/v1 或 https://api.deepseek.com。</p>
-    <label>API Key<input name="apiKey" type="password" autocomplete="off" placeholder="输入 API Key"></label>
+    <label>API Key<input name="apiKey" type="password" autocomplete="off" placeholder="输入 API Key" aria-describedby="ai-key-hint"></label><span id="ai-key-hint" class="sr-only">本机 Ollama 等本地服务可留空；远程服务请填写对应的 API Key。</span>
     <div><button id="fetch-models" type="button">获取可用模型</button></div><p id="models-message" class="hint" role="status"></p>
     <label>模型<select id="ai-model-select" required><option value="">请选择模型</option><option value="__manual__">手动输入模型</option></select></label>
     <label id="manual-model-label" hidden>模型名称<input id="manual-model" placeholder="输入模型名称" autocomplete="off"></label>
+    <label>系统提示词<textarea name="systemPrompt" id="ai-system-prompt" rows="5" maxlength="2000" aria-describedby="ai-system-prompt-hint"></textarea></label><span id="ai-system-prompt-hint" class="sr-only">系统会附加必要的 JSON 输出格式；留空使用默认提示词。</span><div><button id="reset-ai-prompt" type="button">恢复默认提示词</button></div>
+    <section class="ai-diagnostics-settings"><label class="mcp-switch"><input id="ai-diagnostics-enabled" type="checkbox" aria-describedby="ai-diagnostics-hint">启用 AI 诊断</label><span id="ai-diagnostics-hint" class="sr-only">勾选后立即生效，AI 调用时显示提示词和响应内容；详细内容仅保留在当前会话。</span><button id="open-ai-trace" type="button" hidden>查看本次调用详情</button><p id="ai-diagnostics-status" class="hint" role="status"></p></section>
     <div><button type="submit">保存设置</button></div>
     <div id="settings-success" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>设置已保存</strong></div></div><p id="settings-message" class="backup-error" role="alert" hidden></p>
   </form>
+</dialog>
+<dialog id="ai-trace-dialog" aria-labelledby="ai-trace-heading">
+  <div class="dialog-head"><div><h2 id="ai-trace-heading">AI 调用详情</h2><p class="hint">完整内容仅保留在当前会话，关闭窗口不会停止调用。</p></div><button id="close-ai-trace" class="text-button" type="button" aria-label="关闭">✕</button></div>
+  <div class="ai-trace-body"><label>调用记录<select id="ai-trace-select" aria-label="选择 AI 调用"></select></label><p id="ai-trace-status" class="ai-trace-status" role="status"></p><label>完整提示词<textarea id="ai-trace-prompt" readonly rows="8" spellcheck="false"></textarea></label><label>思考记录<textarea id="ai-trace-reasoning" readonly rows="5" spellcheck="false"></textarea></label><label>模型结果或错误<textarea id="ai-trace-result" readonly rows="8" spellcheck="false"></textarea></label><button id="clear-ai-trace" type="button">清空本次会话记录</button></div>
 </dialog>
 <dialog id="mcp-dialog" aria-labelledby="mcp-heading">
   <div class="dialog-head"><h2 id="mcp-heading">本地 MCP 服务</h2><button id="close-mcp" class="text-button" type="button" aria-label="关闭">✕</button></div>

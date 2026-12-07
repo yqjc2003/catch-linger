@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod analysis;
+mod ai_diagnostics;
+mod ai_context;
 mod assets;
 mod baidu_auth;
 mod webdav;
@@ -359,6 +361,8 @@ struct AiSettings {
     model: String,
     model_configured: bool,
     has_key: bool,
+    system_prompt: String,
+    default_system_prompt: String,
 }
 
 fn read_key(app: &tauri::AppHandle) -> Result<String, String> {
@@ -409,18 +413,63 @@ fn get_ai_settings(app: tauri::AppHandle) -> Result<AiSettings, String> {
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    Ok(AiSettings {
-        api_url: conn
+    let api_url: String = conn
             .query_row(
                 "SELECT value FROM settings WHERE key = 'ai_api_url'",
                 [],
                 |r| r.get(0),
             )
-            .unwrap_or_else(|_| "https://api.deepseek.com".into()),
+            .unwrap_or_else(|_| "https://api.deepseek.com".into());
+    let bound_url = saved_ai_key_url(&conn, &api_url)?;
+    Ok(AiSettings {
+        has_key: bound_url == api_url && !read_key(&app)?.is_empty(),
+        system_prompt: read_ai_system_prompt(&conn)?,
+        default_system_prompt: analysis::DEFAULT_AI_SYSTEM_PROMPT.to_string(),
+        api_url,
         model_configured: saved_model.is_some(),
         model: saved_model.unwrap_or_else(|| "deepseek-chat".to_string()),
-        has_key: !read_key(&app)?.is_empty(),
     })
+}
+
+fn read_ai_system_prompt(conn: &Connection) -> Result<String, String> {
+    Ok(conn.query_row("SELECT value FROM settings WHERE key = 'ai_system_prompt'", [], |r| r.get::<_, String>(0))
+        .optional().map_err(|e| e.to_string())?.filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| analysis::DEFAULT_AI_SYSTEM_PROMPT.to_string()))
+}
+
+#[tauri::command]
+fn set_ai_diagnostics_enabled(enabled: bool) {
+    ai_diagnostics::set_trace_enabled(enabled);
+}
+
+fn saved_ai_key_url(conn: &Connection, current_url: &str) -> Result<String, String> {
+    Ok(conn.query_row("SELECT value FROM settings WHERE key = 'ai_key_url'", [], |r| r.get(0))
+        .optional().map_err(|e| e.to_string())?.unwrap_or_else(|| current_url.to_string()))
+}
+
+fn is_local_ai_url(value: &str) -> bool {
+    let Ok(url) = Url::parse(value) else { return false; };
+    match url.host() {
+        Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
+    }
+}
+
+fn resolve_ai_key(base: &str, entered: &str, saved: &str, bound_url: &str) -> Result<String, String> {
+    let entered = entered.trim();
+    if entered.contains(['\n', '\r']) || entered.len() > 1024 {
+        return Err("API Key 格式无效".into());
+    }
+    if !entered.is_empty() { return Ok(entered.to_string()); }
+    if base == bound_url && !saved.is_empty() { return Ok(saved.to_string()); }
+    if is_local_ai_url(base) { return Ok(String::new()); }
+    Err("更换接口地址时请输入该服务的 API Key".into())
+}
+
+fn ai_is_configured(settings: &AiSettings) -> bool {
+    settings.has_key || (settings.model_configured && is_local_ai_url(&settings.api_url))
 }
 
 #[tauri::command]
@@ -429,6 +478,7 @@ fn save_ai_settings(
     api_url: String,
     model: String,
     api_key: String,
+    system_prompt: String,
 ) -> Result<(), String> {
     let api_url = normalize_ai_url(&api_url)?;
     let model = model.trim();
@@ -441,16 +491,19 @@ fn save_ai_settings(
         return Err("模型名称无效".into());
     }
     let key = api_key.trim();
-    if key.contains(['\n', '\r']) || key.len() > 1024 {
-        return Err("API Key 格式无效".into());
-    }
+    let prompt = system_prompt.trim();
+    if prompt.chars().count() > 2000 { return Err("系统提示词不能超过 2000 个字符".into()); }
+    let settings = get_ai_settings(app.clone())?;
+    let conn = database(&app)?;
+    let bound_url = saved_ai_key_url(&conn, &settings.api_url)?;
+    resolve_ai_key(&api_url, &api_key, &read_key(&app)?, &bound_url)?;
     if !key.is_empty() {
         write_secret(&app, "DEEPSEEK_API_KEY", key)?;
-    } else if read_key(&app)?.is_empty() || get_ai_settings(app.clone())?.api_url != api_url {
-        return Err("更换接口地址时请输入该服务的 API Key".into());
     }
-    database(&app)?.execute("INSERT INTO settings(key, value) VALUES ('deepseek_model', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [model]).map_err(|e| e.to_string())?;
-    database(&app)?.execute("INSERT INTO settings(key, value) VALUES ('ai_api_url', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [&api_url]).map_err(|e| e.to_string())?;
+    conn.execute("INSERT INTO settings(key, value) VALUES ('ai_key_url', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [if key.is_empty() { &bound_url } else { &api_url }]).map_err(|e| e.to_string())?;
+    conn.execute("INSERT INTO settings(key, value) VALUES ('deepseek_model', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [model]).map_err(|e| e.to_string())?;
+    conn.execute("INSERT INTO settings(key, value) VALUES ('ai_api_url', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [&api_url]).map_err(|e| e.to_string())?;
+    conn.execute("INSERT INTO settings(key, value) VALUES ('ai_system_prompt', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [prompt]).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -475,17 +528,9 @@ async fn list_ai_models(
     api_key: String,
 ) -> Result<Vec<String>, String> {
     let base = normalize_ai_url(&api_url)?;
-    let key = if api_key.trim().is_empty() {
-        if get_ai_settings(app.clone())?.api_url != base {
-            return Err("更换接口地址时请输入该服务的 API Key".into());
-        }
-        read_key(&app)?
-    } else {
-        api_key.trim().to_string()
-    };
-    if key.is_empty() || key.contains(['\r', '\n']) {
-        return Err("请输入有效的 API Key".into());
-    }
+    let settings = get_ai_settings(app.clone())?;
+    let bound_url = saved_ai_key_url(&database(&app)?, &settings.api_url)?;
+    let key = resolve_ai_key(&base, &api_key, &read_key(&app)?, &bound_url)?;
     fetch_ai_models(&base, &key).await
 }
 
@@ -495,9 +540,9 @@ async fn fetch_ai_models(base: &str, key: &str) -> Result<Vec<String>, String> {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "无法创建网络连接")?;
-    let response = client
-        .get(format!("{base}/models"))
-        .bearer_auth(key)
+    let request = client.get(format!("{base}/models"));
+    let request = if key.is_empty() { request } else { request.bearer_auth(key) };
+    let response = request
         .send()
         .await
         .map_err(|_| "无法连接模型接口，请检查地址和网络")?;
@@ -529,8 +574,8 @@ async fn fetch_ai_models(base: &str, key: &str) -> Result<Vec<String>, String> {
 #[tauri::command]
 async fn analyze_url(app: tauri::AppHandle, url: String) -> Result<analysis::Analysis, String> {
     let settings = get_ai_settings(app.clone())?;
-    let key = read_key(&app)?;
-    if key.is_empty() {
+    let key = if settings.has_key { read_key(&app)? } else { String::new() };
+    if !ai_is_configured(&settings) {
         let source = analysis::fetch_public_source(&app, &url).await?;
         return analyze_without_ai(source);
     }
@@ -542,6 +587,7 @@ async fn analyze_url(app: tauri::AppHandle, url: String) -> Result<analysis::Ana
         &settings.model,
         &key,
         &available_tags,
+        &settings.system_prompt,
         false,
     )
     .await?;
@@ -1311,17 +1357,19 @@ async fn fetch_reader_content(
     {
         return Ok(existing);
     }
-    let key = read_key(&app)?;
+    let settings = get_ai_settings(app.clone())?;
+    let key = if settings.has_key { read_key(&app)? } else { String::new() };
     let browser = existing.content_type == content_kind::ContentKind::Article;
-    let (source, summary) = if !key.is_empty() {
-        let settings = get_ai_settings(app.clone())?;
+    let (source, summary) = if ai_is_configured(&settings) {
+        let available_tags = list_desktop_tags_in_db(&database(&app)?)?;
         let result = analysis::analyze(
             &app,
             &existing.url,
             &settings.api_url,
             &settings.model,
             &key,
-            &[],
+            &available_tags,
+            &settings.system_prompt,
             browser,
         )
         .await?;
@@ -1514,7 +1562,7 @@ fn export_backup_path(folder: &std::path::Path, date: &str) -> std::path::PathBu
 }
 
 fn remove_agent_settings(snapshot: &Connection) -> Result<(), String> {
-    snapshot.execute_batch("PRAGMA secure_delete = ON; DELETE FROM settings WHERE key IN ('deepseek_model', 'ai_api_url', 'mcp_enabled');").map_err(|e| e.to_string())
+    snapshot.execute_batch("PRAGMA secure_delete = ON; DELETE FROM settings WHERE key IN ('deepseek_model', 'ai_api_url', 'ai_key_url', 'ai_system_prompt', 'mcp_enabled');").map_err(|e| e.to_string())
 }
 
 fn write_backup(
@@ -1644,11 +1692,20 @@ async fn restore_backup(app: tauri::AppHandle, local_storage: std::collections::
             write_backup(&app, &safety, &local_storage, true)?;
             let mut target = database(&app)?;
             // Backups without Agent settings must not clear the current configuration.
-            for key in ["deepseek_model", "ai_api_url", "mcp_enabled"] {
+            for key in ["deepseek_model", "ai_api_url", "ai_system_prompt", "mcp_enabled"] {
                 let present: bool = staged.query_row("SELECT EXISTS(SELECT 1 FROM settings WHERE key=?1)", [key], |r| r.get(0)).map_err(|e| e.to_string())?;
                 if !present {
                     let current: Option<String> = target.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
                     if let Some(value) = current { staged.execute("INSERT INTO settings(key,value) VALUES (?1,?2)", params![key,value]).map_err(|e| e.to_string())?; }
+                }
+            }
+            // A backup without Agent credentials keeps the current key binding too.
+            // Older backups that include credentials have no binding and use their restored URL.
+            if secret.is_none() {
+                let present: bool = staged.query_row("SELECT EXISTS(SELECT 1 FROM settings WHERE key='ai_key_url')", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+                if !present {
+                    let current: Option<String> = target.query_row("SELECT value FROM settings WHERE key='ai_key_url'", [], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+                    if let Some(value) = current { staged.execute("INSERT INTO settings(key,value) VALUES ('ai_key_url',?1)", [value]).map_err(|e| e.to_string())?; }
                 }
             }
             let backup = rusqlite::backup::Backup::new(&staged, &mut target).map_err(|e| format!("无法开始还原：{e}"))?;
@@ -1753,6 +1810,7 @@ fn main() {
             edit_item,
             delete_item,
             get_ai_settings,
+            set_ai_diagnostics_enabled,
             list_ai_models,
             save_ai_settings,
             analyze_url,
@@ -2011,6 +2069,26 @@ mod tests {
     }
 
     #[test]
+    fn local_ai_can_use_no_key_without_leaking_keys_between_services() {
+        let local = "http://127.0.0.1:11434/v1";
+        let remote = "https://example.com/v1";
+        assert!(super::is_local_ai_url(local));
+        assert!(super::is_local_ai_url("http://localhost:11434/v1"));
+        assert!(super::is_local_ai_url("http://[::1]:11434/v1"));
+        assert!(!super::is_local_ai_url("http://localhost.example.com/v1"));
+        assert!(!super::is_local_ai_url("http://192.168.1.1:11434/v1"));
+        assert_eq!(super::resolve_ai_key(local, "", "remote-secret", remote).unwrap(), "");
+        assert_eq!(super::resolve_ai_key(remote, "", "remote-secret", remote).unwrap(), "remote-secret");
+        assert!(super::resolve_ai_key("https://other.example/v1", "", "remote-secret", remote).is_err());
+        assert_eq!(super::resolve_ai_key(local, "local-key", "remote-secret", remote).unwrap(), "local-key");
+        assert!(super::resolve_ai_key(local, "invalid\nkey", "", remote).is_err());
+        let local_settings = super::AiSettings { api_url: local.into(), model: "qwen3.5:0.8b".into(), model_configured: true, has_key: false, system_prompt: String::new(), default_system_prompt: String::new() };
+        assert!(super::ai_is_configured(&local_settings));
+        let unset = super::AiSettings { model_configured: false, ..local_settings };
+        assert!(!super::ai_is_configured(&unset));
+    }
+
+    #[test]
     fn fetches_openai_compatible_models_from_configured_prefix() {
         tauri::async_runtime::block_on(async {
             use axum::{routing::get, Router};
@@ -2027,6 +2105,22 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(result, vec!["model-a", "provider/model"]);
+            server.abort();
+        });
+    }
+
+    #[test]
+    fn fetches_local_models_without_authorization_header() {
+        tauri::async_runtime::block_on(async {
+            use axum::{routing::get, Router};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let app = Router::new().route("/v1/models", get(|headers: axum::http::HeaderMap| async move {
+                assert!(!headers.contains_key("authorization"));
+                axum::Json(serde_json::json!({"data":[{"id":"qwen3.5:0.8b"}]}))
+            }));
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+            assert_eq!(super::fetch_ai_models(&format!("http://{address}/v1"), "").await.unwrap(), vec!["qwen3.5:0.8b"]);
             server.abort();
         });
     }
@@ -2055,7 +2149,7 @@ mod tests {
     #[test]
     fn backup_without_agent_removes_agent_settings_only() {
         let conn = super::Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO settings VALUES ('deepseek_model', 'model'), ('mcp_enabled', '1'), ('other', 'kept');").unwrap();
+        conn.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO settings VALUES ('deepseek_model', 'model'), ('ai_system_prompt', 'custom'), ('mcp_enabled', '1'), ('other', 'kept');").unwrap();
         super::remove_agent_settings(&conn).unwrap();
         let entries: Vec<String> = conn
             .prepare("SELECT key FROM settings ORDER BY key")
@@ -2065,6 +2159,17 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(entries, vec!["other"]);
+    }
+
+    #[test]
+    fn reads_custom_system_prompt_or_uses_default() {
+        let conn = super::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)").unwrap();
+        assert_eq!(super::read_ai_system_prompt(&conn).unwrap(), super::analysis::DEFAULT_AI_SYSTEM_PROMPT);
+        conn.execute("INSERT INTO settings VALUES ('ai_system_prompt', ?1)", ["优先总结实践步骤"]).unwrap();
+        assert_eq!(super::read_ai_system_prompt(&conn).unwrap(), "优先总结实践步骤");
+        conn.execute("UPDATE settings SET value='' WHERE key='ai_system_prompt'", []).unwrap();
+        assert_eq!(super::read_ai_system_prompt(&conn).unwrap(), super::analysis::DEFAULT_AI_SYSTEM_PROMPT);
     }
 
     #[cfg(target_os = "windows")]
