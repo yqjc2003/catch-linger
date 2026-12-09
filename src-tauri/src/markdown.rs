@@ -207,6 +207,13 @@ mod tests {
     }
 
     #[test]
+    fn html_conversion_keeps_images_inside_picture() {
+        let html = "<div class='opus-module-content'><p>前文</p><div class='opus-para-pic'><picture><source srcset='x.webp'><img src='https://example.com/p.jpg'></picture></div><p>后文</p></div>";
+        let result = from_html(html).unwrap();
+        assert!(result.contains("https://example.com/p.jpg"), "{result}");
+    }
+
+    #[test]
     fn supports_additional_lazy_image_attributes() {
         for attr in ["data-echo", "data-lazy-src", "data-actualsrc", "_src"] {
             let html = format!("<img src='placeholder.gif' {attr}='/real/image.png'>");

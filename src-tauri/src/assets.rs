@@ -164,7 +164,20 @@ pub fn validate(image: &LocalImage) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-async fn download(mut url: Url) -> Result<(String, Vec<u8>), String> {
+fn bilibili_image(url: &Url) -> bool {
+    url.host_str().is_some_and(|host| host == "hdslb.com" || host.ends_with(".hdslb.com"))
+}
+
+fn bilibili_original(url: &Url) -> Option<Url> {
+    if !bilibili_image(url) { return None; }
+    let path = url.path();
+    let at = path.rfind('@')?;
+    let mut original = url.clone();
+    original.set_path(&path[..at]);
+    Some(original)
+}
+
+async fn download(mut url: Url, bilibili_page: bool) -> Result<(String, Vec<u8>), String> {
     for _ in 0..4 {
         if !matches!(url.scheme(), "http" | "https")
             || !url.username().is_empty()
@@ -183,8 +196,11 @@ async fn download(mut url: Url) -> Result<(String, Vec<u8>), String> {
             .user_agent("CatchLinger/0.1")
             .build()
             .map_err(|_| "无法创建图片连接")?;
-        let mut response = client
-            .get(url.clone())
+        let mut request = client.get(url.clone());
+        if bilibili_page && bilibili_image(&url) {
+            request = request.header(reqwest::header::REFERER, "https://www.bilibili.com/");
+        }
+        let mut response = request
             .send()
             .await
             .map_err(|_| "图片下载失败")?;
@@ -231,6 +247,7 @@ pub async fn archive(markdown: &str, page_url: &str) -> (Vec<LocalImage>, usize)
     let Ok(base) = Url::parse(page_url) else {
         return (vec![], sources.len());
     };
+    let bilibili_page = base.host_str().is_some_and(|host| host == "bilibili.com" || host.ends_with(".bilibili.com"));
     let mut images = Vec::new();
     let mut skipped = sources.len().saturating_sub(MAX_IMAGES);
     let mut total = 0;
@@ -239,7 +256,16 @@ pub async fn archive(markdown: &str, page_url: &str) -> (Vec<LocalImage>, usize)
             let base = base.clone();
             async move {
                 let result = match base.join(&source) {
-                    Ok(url) => download(url).await,
+                    Ok(url) => {
+                        let original = bilibili_original(&url);
+                        match download(url, bilibili_page).await {
+                            Ok(image) => Ok(image),
+                            Err(error) => match original {
+                                Some(original) if bilibili_page => download(original, true).await,
+                                _ => Err(error),
+                            },
+                        }
+                    },
                     Err(_) => Err("图片地址无效".into()),
                 };
                 (source, result)
@@ -314,5 +340,12 @@ mod tests {
             image_sources("![a](one.png) ![b](one.png) ![c](two.jpg)"),
             vec!["one.png", "two.jpg"]
         );
+    }
+
+    #[test]
+    fn bilibili_cdn_fallback_removes_only_transform_suffix() {
+        let url = Url::parse("https://i0.hdslb.com/bfs/new_dyn/example.jpg@1200w.avif").unwrap();
+        assert_eq!(bilibili_original(&url).unwrap().as_str(), "https://i0.hdslb.com/bfs/new_dyn/example.jpg");
+        assert!(bilibili_original(&Url::parse("https://example.com/a@b.jpg").unwrap()).is_none());
     }
 }

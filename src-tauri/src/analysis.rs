@@ -99,15 +99,23 @@ pub fn normalize_manual_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
     Ok(result)
 }
 
-fn extract_page(html: &str) -> Result<(String, String), String> {
+fn extract_page(html: &str, bilibili_opus: bool) -> Result<(String, String), String> {
     reject_protection_page(html)?;
     let document = Html::parse_document(html);
     let body_selector = Selector::parse("body").unwrap();
     // WeChat often leaves <title> empty and supplies the real title in OG
     // metadata and #activity-name, even when the complete article is present.
-    let title = extract_link_metadata(html)
-        .map(|(title, _)| title)
-        .unwrap_or_else(|_| {
+    let opus_title = bilibili_opus
+        .then(|| {
+            document
+                .select(&Selector::parse(".opus-module-title__content").unwrap())
+                .next()
+                .map(|node| node.text().flat_map(str::split_whitespace).collect::<Vec<_>>().join(" "))
+                .filter(|title| !title.is_empty())
+        })
+        .flatten();
+    let title = opus_title.or_else(|| extract_link_metadata(html).ok().map(|(title, _)| title))
+        .unwrap_or_else(|| {
             document
                 .select(&Selector::parse("#activity-name, h1").unwrap())
                 .next()
@@ -121,9 +129,14 @@ fn extract_page(html: &str) -> Result<(String, String), String> {
                 })
                 .unwrap_or_default()
         });
-    let body = article_root(&document)
-        .or_else(|| document.select(&body_selector).next())
-        .ok_or("网页没有可读取的正文")?;
+    let body = if bilibili_opus {
+        [".opus-module-content", "#read-article-holder", "[itemprop='articleBody']", "article:only-of-type"]
+            .iter()
+            .find_map(|selector| document.select(&Selector::parse(selector).unwrap()).next())
+    } else {
+        article_root(&document).or_else(|| document.select(&body_selector).next())
+    }
+    .ok_or("网页没有可读取的正文")?;
     let text = crate::markdown::from_html(&body.html())?;
     if title.is_empty()
         || text.trim().is_empty()
@@ -192,6 +205,9 @@ fn has_article_schema(value: &serde_json::Value) -> bool {
 }
 
 fn page_kind(document: &Html, url: &str) -> ContentKind {
+    if let Some(kind) = Url::parse(url.trim()).ok().as_ref().and_then(content_kind::bilibili_page_kind) {
+        return kind;
+    }
     let kind = content_kind::detect(url);
     if kind.is_link_only() || kind == ContentKind::GithubRepo {
         return kind;
@@ -749,11 +765,44 @@ fn is_deleted_wechat_article(document: &Html, url: &str) -> bool {
         })
 }
 
+fn bilibili_video_intro(document: &Html, metadata: &str) -> String {
+    let rendered = [
+        "#v_desc .desc-info-text, .video-desc-container .desc-info-text",
+        "#v_desc .basic-desc-info",
+    ]
+    .iter()
+    .find_map(|selector| document.select(&Selector::parse(selector).unwrap()).next())
+    .map(|node| {
+        let mut text = String::new();
+        for child in node.descendants() {
+            if let Some(value) = child.value().as_text() {
+                text.push_str(value);
+            } else if child.value().as_element().is_some_and(|element| element.name() == "br") {
+                text.push('\n');
+            }
+        }
+        text
+    });
+    let intro = rendered.as_deref().map(str::trim).filter(|value| !value.is_empty())
+        .unwrap_or_else(|| {
+            // Bilibili appends counters and recommended videos to the HTML metadata.
+            metadata.find("视频播放量").filter(|&index| {
+                let suffix = &metadata[index..];
+                suffix.contains("弹幕量") && suffix.contains("点赞数")
+            }).map_or(metadata, |index| metadata[..index].trim_end_matches([',', '，', ' ', '\n', '\r']))
+        });
+    match intro.trim() {
+        "-" | "--" | "暂无简介" | "暂无视频简介" => String::new(),
+        value => value.to_string(),
+    }
+}
+
 fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Source, String> {
     let document = Html::parse_document(html);
     if is_deleted_wechat_article(&document, url) {
         return Ok(Source::deleted());
     }
+    let bilibili_kind = Url::parse(url.trim()).ok().as_ref().and_then(content_kind::bilibili_page_kind);
     let content_type = page_kind(&document, url);
     if content_type == ContentKind::GithubRepo {
         let root = document
@@ -778,7 +827,7 @@ fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Sour
         });
     }
     if content_type == ContentKind::Article {
-        let (title, body) = extract_page(html)?;
+        let (title, body) = extract_page(html, bilibili_kind == Some(ContentKind::Article))?;
         return Ok(Source {
             deleted: false,
             title,
@@ -808,6 +857,19 @@ fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Sour
             .filter(|(title, _)| !title.is_empty())
             .ok_or(error)
     })?;
+    if bilibili_kind == Some(ContentKind::Video) {
+        let body = bilibili_video_intro(&document, &description);
+        let incomplete = body.is_empty();
+        return Ok(Source {
+            deleted: false,
+            title,
+            body,
+            content_type,
+            warning: incomplete.then(|| "视频未提供可读取的简介；可保存链接并手工补充。".into()),
+            images: vec![],
+            incomplete,
+        });
+    }
     let mut context = Vec::new();
     if !description.trim().is_empty() {
         context.push(description);
@@ -914,7 +976,13 @@ async fn fetch_source_http(raw_url: &str) -> Result<Source, String> {
             }
         }
     }
-    let (title, body) = extract_link_metadata(&fetch_html(raw_url, true).await?)?;
+    let (html, final_url) = fetch_html_with_url(raw_url, true).await?;
+    if Url::parse(&final_url).ok().as_ref().and_then(content_kind::bilibili_page_kind).is_some() {
+        let mut source = web_source(&html, &final_url, None)?;
+        archive_article_images(&mut source, &final_url).await;
+        return Ok(source);
+    }
+    let (title, body) = extract_link_metadata(&html)?;
     let warning = if body.trim().is_empty() {
         Some("网页未提供可读取的介绍；可保存链接并手工补充摘要。".to_string())
     } else {
@@ -1411,7 +1479,7 @@ mod tests {
             "<title>微信公众平台</title><body>环境异常，请完成安全验证</body>",
             "<title>Forbidden</title><body>Access denied</body>",
         ] {
-            assert!(is_protection_error(&extract_page(html).unwrap_err()));
+            assert!(is_protection_error(&extract_page(html, false).unwrap_err()));
             assert!(is_protection_error(
                 &extract_link_metadata(html).unwrap_err()
             ));
@@ -1420,7 +1488,7 @@ mod tests {
             "<title>Cloudflare integration guide</title><article>{} verify you are human</article>",
             "正文".repeat(1200)
         );
-        assert!(extract_page(&html).is_ok());
+        assert!(extract_page(&html, false).is_ok());
         assert!(is_protection_error("网页请求失败：403"));
         assert!(is_protection_error("网页请求失败：429"));
         assert!(!is_protection_error("网页请求失败：404"));
@@ -1488,14 +1556,14 @@ mod tests {
 
     #[test]
     fn extracts_title_and_body_without_scripts() {
-        let (title, body) = extract_page("<html><head><title> Hello   World </title></head><body><p>正文</p><script>ignore me</script><style>.x{}</style><p>内容</p></body></html>").unwrap();
+        let (title, body) = extract_page("<html><head><title> Hello   World </title></head><body><p>正文</p><script>ignore me</script><style>.x{}</style><p>内容</p></body></html>", false).unwrap();
         assert_eq!(title, "Hello World");
         assert_eq!(body, "正文\n\n内容");
     }
     #[test]
     fn extracts_wechat_with_empty_document_title_and_hidden_article() {
         let html = r#"<html><head><title></title><meta property="og:title" content="工程师如何从技术转型做管理？"></head><body><nav>导航不属于正文</nav><h1 id="activity-name">工程师如何从技术转型做管理？</h1><div id="js_content" style="visibility:hidden;opacity:0"><p>真正的文章正文。</p><pre><code>let value = 42;</code></pre></div><footer>页脚不属于正文</footer><script>ignore me</script></body></html>"#;
-        let (title, body) = extract_page(html).unwrap();
+        let (title, body) = extract_page(html, false).unwrap();
         assert_eq!(title, "工程师如何从技术转型做管理？");
         assert!(body.contains("真正的文章正文。"));
         assert!(body.contains("let value = 42;"));
@@ -1503,14 +1571,16 @@ mod tests {
         assert!(!body.contains("ignore me"));
         assert_eq!(
             extract_page(
-                "<title></title><body><h1>只有文章标题</h1><article><p>正文</p></article></body>"
+                "<title></title><body><h1>只有文章标题</h1><article><p>正文</p></article></body>",
+                false,
             )
             .unwrap()
             .0,
             "只有文章标题"
         );
         assert!(extract_page(
-            "<title>微信公众平台</title><body><h2>环境异常</h2><a id='js_verify'>去验证</a></body>"
+            "<title>微信公众平台</title><body><h2>环境异常</h2><a id='js_verify'>去验证</a></body>",
+            false,
         )
         .is_err());
     }
@@ -1735,7 +1805,7 @@ mod tests {
         let html = format!(
             "<title>文章</title><nav>导航</nav><article><h2>章节</h2><p>{content}</p></article>"
         );
-        let (_, body) = extract_page(&html).unwrap();
+        let (_, body) = extract_page(&html, false).unwrap();
         assert!(body.starts_with("## 章节\n\n"));
         assert!(body.ends_with(&content));
         assert!(!body.contains("导航"));
@@ -1773,6 +1843,57 @@ mod tests {
             "<title>视频</title><meta property='og:description' content='第一行&#10;第二行'>";
         let (_, description) = extract_link_metadata(html).unwrap();
         assert_eq!(description, "第一行\n第二行");
+    }
+
+    #[test]
+    fn bilibili_opus_extracts_article_body_without_page_chrome() {
+        let html = r#"<title>哔哩哔哩</title><meta name="description" content="只用于介绍">
+            <nav>导航</nav><div class="opus-module-title__content">专栏标题</div>
+            <div class="opus-module-content opus-paragraph-children">
+              <p>第一段短正文。</p><p>第二段含有<a href="https://example.com/">参考链接</a>。</p>
+            </div><p>相关推荐</p>"#;
+        let url = "https://www.bilibili.com/opus/123?from=feed";
+        let source = web_source(html, url, None).unwrap();
+        assert_eq!(source.content_type, ContentKind::Article);
+        assert_eq!(source.title, "专栏标题");
+        assert!(source.body.contains("第一段短正文。"));
+        assert!(source.body.contains("[参考链接](https://example.com/)"));
+        for unwanted in ["导航", "相关推荐", "只用于介绍"] {
+            assert!(!source.body.contains(unwanted));
+        }
+        assert!(web_source("<title>哔哩哔哩</title><p>相关推荐</p>", url, None).is_err());
+    }
+
+    #[test]
+    fn bilibili_opus_preserves_images_in_article_order() {
+        let html = r#"<title>文章</title><div class="opus-module-content">
+            <p>第一段</p><div class="opus-para-pic"><picture><source srcset="//i0.hdslb.com/a.avif"><img src="//i0.hdslb.com/a.jpg"></picture></div>
+            <p>第二段</p><div class="opus-para-pic"><img data-src="//i0.hdslb.com/b.png" src="data:image/gif;base64,AA=="></div>
+            </div><img src="//i0.hdslb.com/recommendation.jpg">"#;
+        let source = web_source(html, "https://www.bilibili.com/opus/123", None).unwrap();
+        let positions: Vec<_> = ["第一段", "//i0.hdslb.com/a.jpg", "第二段", "//i0.hdslb.com/b.png"]
+            .iter().map(|part| source.body.find(part).expect(part)).collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(!source.body.contains("recommendation.jpg"));
+    }
+
+    #[test]
+    fn bilibili_video_only_uses_the_intro_and_ignores_metrics_and_page_chrome() {
+        let url = "https://www.bilibili.com/video/BV1/?p=2";
+        let chrome = "<article><h1>推荐视频</h1><p>精彩弹幕评论</p></article>";
+        let dom = format!(r#"<title>视频</title><meta name="description" content="截断版">
+            <div id="v_desc" class="video-desc-container"><div class="basic-desc-info">
+            <span class="desc-info-text">第一行<br>第二行</span></div></div>{chrome}"#);
+        let source = web_source(&dom, url, Some("相关推荐")).unwrap();
+        assert_eq!(source.content_type, ContentKind::Video);
+        assert_eq!(source.page_intro(), "第一行\n第二行");
+        assert!(source.images.is_empty());
+        let meta = format!(r#"<title>视频</title><meta name="description" content="原始简介, 视频播放量 1、弹幕量 2、点赞数 3，相关视频：不要收录">{chrome}"#);
+        assert_eq!(web_source(&meta, url, None).unwrap().page_intro(), "原始简介");
+        let blank = format!(r#"<title>视频</title><div id="v_desc"><span class="desc-info-text">-</span></div>{chrome}"#);
+        let source = web_source(&blank, url, Some("相关推荐")).unwrap();
+        assert!(source.page_intro().is_empty());
+        assert!(source.incomplete);
     }
 
     #[test]

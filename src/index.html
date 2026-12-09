@@ -31,7 +31,7 @@
     <div class="sidebar-foot">
       <details id="settings-menu" class="settings-menu">
         <summary aria-label="打开应用设置" title="设置"><span aria-hidden="true">⚙</span> 设置</summary>
-        <div class="menu-panel"><button id="open-reader-settings" type="button">阅读设置</button><button id="open-extension" type="button">浏览器插件</button><button id="open-mcp" type="button">MCP 设置</button><button id="open-ai" type="button">AI 设置</button><button id="backup-now" type="button">备份与同步</button></div>
+        <div class="menu-panel"><button id="open-bookmark-import" type="button">批量收录</button><button id="open-reader-settings" type="button">阅读设置</button><button id="open-extension" type="button">浏览器插件</button><button id="open-mcp" type="button">MCP 设置</button><button id="open-ai" type="button">AI 设置</button><button id="backup-now" type="button">备份与同步</button></div>
       </details>
     </div>
   </nav>
@@ -115,6 +115,33 @@
 <dialog id="annotation-dialog" aria-labelledby="annotation-heading">
   <div class="dialog-head"><h2 id="annotation-heading">添加批注</h2><button id="close-annotation" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <form id="annotation-form" class="stack"><div><p class="hint">选中内容</p><blockquote id="annotation-quote" class="annotation-quote"></blockquote></div><label>批注<textarea id="annotation-input" maxlength="10000" rows="5" placeholder="可留空，仅收藏原文"></textarea></label><div><button type="submit">保存批注</button></div></form><p id="annotation-message" role="status"></p>
+</dialog>
+<dialog id="bookmark-import-dialog" aria-labelledby="bookmark-import-heading">
+  <div class="dialog-head"><div><h2 id="bookmark-import-heading">批量收录</h2><p>将已有的收藏带到 CatchLinger</p></div><button id="close-bookmark-import" class="text-button" type="button" aria-label="关闭">✕</button></div>
+  <div class="bulk-layout">
+    <nav class="bulk-sources" aria-label="选择收藏来源">
+      <button type="button" class="bulk-source active" data-bulk-source="bookmarks" aria-pressed="true"><span class="bulk-source-icon">书</span><span>浏览器书签<small>HTML 文件</small></span></button>
+      <button type="button" class="bulk-source" data-bulk-source="github" aria-pressed="false"><span class="bulk-source-icon">GH</span><span>GitHub<small>Star 的仓库</small></span></button>
+      <button type="button" class="bulk-source" data-bulk-source="youtube" aria-pressed="false"><span class="bulk-source-icon">▶</span><span>YouTube<small>播放列表</small></span></button>
+      <button type="button" class="bulk-source" data-bulk-source="bilibili" aria-pressed="false"><span class="bulk-source-icon">哔</span><span>哔哩哔哩<small>收藏夹</small></span></button>
+    </nav>
+    <div class="bulk-content">
+      <form id="bookmark-import-form" class="bulk-form">
+        <h3>浏览器书签</h3><p class="bulk-description">从 Chrome、Edge 或 Firefox 导出的书签文件中导入链接。</p>
+        <label>书签 HTML 文件<input id="bookmark-file" type="file" accept=".html,.htm,text/html" required></label>
+        <label class="bulk-check"><input id="bookmark-folders" type="checkbox"><span>按照文件夹创建标签<small>每一级文件夹分别作为一个标签</small></span></label>
+        <button class="bulk-submit" id="bookmark-import-submit" type="submit">开始收录</button>
+      </form>
+      <form id="online-import-form" class="bulk-form" hidden>
+        <h3 id="online-import-title"></h3><p id="online-import-description" class="bulk-description"></p>
+        <label><span id="online-import-label"></span><input id="online-import-input" type="text" required autocomplete="off"></label>
+        <label id="youtube-key-field" hidden>YouTube Data API 密钥<input id="youtube-api-key" type="password" autocomplete="off"><small>需要启用 YouTube Data API v3。密钥仅用于本次请求，不会保存。</small></label>
+        <button class="bulk-submit" id="online-import-submit" type="submit">开始收录</button>
+      </form>
+      <p class="bulk-footnote">只保存标题和链接；已有链接会自动跳过，不会覆盖原收藏。</p>
+      <p id="bookmark-import-message" class="bulk-message" role="status" aria-live="polite"></p>
+    </div>
+  </div>
 </dialog>
 <dialog id="add-dialog" aria-labelledby="add-heading">
   <div class="dialog-head"><h2 id="add-heading">添加收藏</h2><button id="close-add" class="text-button" type="button" aria-label="关闭">✕</button></div>

@@ -7,6 +7,7 @@ mod assets;
 mod baidu_auth;
 mod webdav;
 mod browser_capture;
+mod bulk_sources;
 #[allow(dead_code)]
 mod cloud_merge;
 mod content_kind;
@@ -878,6 +879,50 @@ fn save_item(app: tauri::AppHandle, item: SaveItem) -> Result<(), String> {
     } else {
         Err("该链接已收录，请在收藏列表中打开已有内容。".into())
     }
+}
+
+#[derive(Deserialize)]
+struct BookmarkImportEntry {
+    url: String,
+    title: String,
+    tags: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct BookmarkImportResult {
+    imported: usize,
+    duplicates: usize,
+    invalid: usize,
+}
+
+fn import_bookmarks_in_db(conn: &Connection, entries: Vec<BookmarkImportEntry>) -> Result<BookmarkImportResult, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let mut result = BookmarkImportResult { imported: 0, duplicates: 0, invalid: 0 };
+    for entry in entries {
+        let parsed = match Url::parse(entry.url.trim()) {
+            Ok(url) if matches!(url.scheme(), "http" | "https") && url.host_str().is_some() => url,
+            _ => { result.invalid += 1; continue; }
+        };
+        let title: String = entry.title.trim().chars().take(500).collect();
+        let title = if title.is_empty() { parsed.as_str() } else { &title };
+        let tags = entry.tags.into_iter().map(|tag| tag.replace([',', '，', '\n', '\r'], " ").trim().chars().take(40).collect()).collect();
+        let tags = serde_json::to_string(&analysis::normalize_manual_tags(tags)?).map_err(|e| e.to_string())?;
+        let changed = tx.execute("INSERT INTO items (url, title, tags, content_type) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(url) DO NOTHING", params![parsed.as_str(), title, tags, content_kind::detect(parsed.as_str()).as_str()]).map_err(|e| e.to_string())?;
+        if changed == 0 { result.duplicates += 1; } else { result.imported += 1; }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(result)
+}
+
+#[tauri::command]
+fn import_bookmarks(app: tauri::AppHandle, entries: Vec<BookmarkImportEntry>) -> Result<BookmarkImportResult, String> {
+    import_bookmarks_in_db(&database(&app)?, entries)
+}
+
+#[tauri::command]
+async fn import_online_collection(app: tauri::AppHandle, source: String, input: String, api_key: String) -> Result<BookmarkImportResult, String> {
+    let entries = bulk_sources::fetch(&source, &input, &api_key).await?;
+    import_bookmarks_in_db(&database(&app)?, entries)
 }
 
 #[derive(Deserialize)]
@@ -1806,6 +1851,8 @@ fn main() {
             export_pdf,
             list_items,
             save_item,
+            import_bookmarks,
+            import_online_collection,
             create_note_article,
             edit_item,
             delete_item,
@@ -1839,6 +1886,20 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bookmark_import_skips_duplicates_and_keeps_existing_data() {
+        let conn = Connection::open_in_memory().unwrap();
+        initialize_database(&conn).unwrap();
+        conn.execute("INSERT INTO items(url,title,body,tags) VALUES ('https://example.com/','原题','正文','[\"原标签\"]')", []).unwrap();
+        let entry = |url: &str, title: &str, tags: Vec<&str>| BookmarkImportEntry { url: url.into(), title: title.into(), tags: tags.into_iter().map(str::to_string).collect() };
+        let result = import_bookmarks_in_db(&conn, vec![entry("https://example.com/", "新题", vec!["覆盖"]), entry("https://example.org/", "标题", vec!["技术", "Rust"]), entry("https://example.org/", "重复", vec![]), entry("javascript:alert(1)", "无效", vec![])]).unwrap();
+        assert_eq!((result.imported, result.duplicates, result.invalid), (1, 2, 1));
+        let old: (String, String, String) = conn.query_row("SELECT title, body, tags FROM items WHERE url='https://example.com/'", [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert_eq!(old, ("原题".into(), "正文".into(), "[\"原标签\"]".into()));
+        let tags: String = conn.query_row("SELECT tags FROM items WHERE url='https://example.org/'", [], |r| r.get(0)).unwrap();
+        assert_eq!(tags, "[\"技术\",\"Rust\"]");
+    }
+
     #[test]
     fn sync_clock_tracks_changes_transactionally() {
         let conn = super::Connection::open_in_memory().unwrap();

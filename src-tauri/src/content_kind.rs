@@ -125,6 +125,24 @@ fn host_matches(host: &str, domain: &str) -> bool {
             .is_some_and(|prefix| prefix.ends_with('.'))
 }
 
+pub fn bilibili_page_kind(url: &Url) -> Option<ContentKind> {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.host_str().is_some_and(|host| host_matches(host, "bilibili.com"))
+    {
+        return None;
+    }
+    let mut parts = url.path_segments()?;
+    let section = parts.next()?;
+    if parts.next()?.is_empty() {
+        return None;
+    }
+    match section {
+        "opus" => Some(ContentKind::Article),
+        "video" => Some(ContentKind::Video),
+        _ => None,
+    }
+}
+
 pub fn detect(raw_url: &str) -> ContentKind {
     let Ok(url) = Url::parse(raw_url.trim()) else {
         return ContentKind::Article;
@@ -135,6 +153,9 @@ pub fn detect(raw_url: &str) -> ContentKind {
     let Some(host) = url.host_str() else {
         return ContentKind::Article;
     };
+    if let Some(kind) = bilibili_page_kind(&url) {
+        return kind;
+    }
     if matches!(github_target(raw_url), Some(GithubTarget::User(_))) {
         return ContentKind::Profile;
     }
@@ -173,6 +194,33 @@ pub fn detect(raw_url: &str) -> ContentKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_bilibili_opus_and_video_paths() {
+        for raw in [
+            "https://www.bilibili.com/opus/123?from=feed",
+            "https://m.bilibili.com/opus/456/#top",
+        ] {
+            let url = Url::parse(raw).unwrap();
+            assert_eq!(bilibili_page_kind(&url), Some(ContentKind::Article));
+            assert_eq!(detect(raw), ContentKind::Article);
+        }
+        for raw in [
+            "https://www.bilibili.com/video/BV1?p=2",
+            "https://m.bilibili.com/video/av123/",
+        ] {
+            let url = Url::parse(raw).unwrap();
+            assert_eq!(bilibili_page_kind(&url), Some(ContentKind::Video));
+            assert_eq!(detect(raw), ContentKind::Video);
+        }
+        for raw in [
+            "https://www.bilibili.com/opus/",
+            "https://www.bilibili.com/opus-other/123",
+            "https://bilibili.com.example.org/opus/123",
+        ] {
+            assert_eq!(bilibili_page_kind(&Url::parse(raw).unwrap()), None);
+        }
+    }
 
     #[test]
     fn recognizes_repositories_videos_and_regular_articles() {

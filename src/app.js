@@ -1,3 +1,4 @@
+import { parseBookmarks } from './bookmarks.mjs';
 import { captureReadingPosition, readingScrollTop, waitForReaderImages } from './reader-position.mjs';
 import { selectionAnchor, imageAnchor, findAnnotation, annotationsAtPoint, annotationPopoverPosition } from './annotation-anchor.mjs';
 import { measureReadingText, estimateReadingProgress } from './reading-estimate.mjs';
@@ -454,6 +455,66 @@ tagToggle.addEventListener('click', () => setTagsExpanded(tagToggle.getAttribute
 let editingItem = null;
 let editingTag = null;
 let availableTags = [];
+const bookmarkImportDialog = document.querySelector('#bookmark-import-dialog');
+const bookmarkImportForm = document.querySelector('#bookmark-import-form');
+const onlineImportForm = document.querySelector('#online-import-form');
+const bookmarkImportMessage = document.querySelector('#bookmark-import-message');
+let bulkSource = 'bookmarks';
+const bulkSourceDetails = {
+  github: ['GitHub Star', '收录指定用户公开 Star 的仓库。', 'GitHub 用户名或个人主页链接', '例如 octocat'],
+  youtube: ['YouTube 播放列表', '收录公开播放列表中的视频。', '播放列表链接或 ID', 'https://www.youtube.com/playlist?list=…'],
+  bilibili: ['哔哩哔哩收藏夹', '收录公开收藏夹中的视频。', '收藏夹链接或 ID', '收藏夹链接，或 fid 后的数字'],
+};
+document.querySelector('#open-bookmark-import').addEventListener('click', () => { document.querySelector('#settings-menu').open = false; bookmarkImportMessage.textContent = ''; bookmarkImportDialog.showModal(); });
+document.querySelector('#close-bookmark-import').addEventListener('click', () => bookmarkImportDialog.close());
+bookmarkImportDialog.addEventListener('close', () => { document.querySelector('#youtube-api-key').value = ''; });
+document.querySelectorAll('[data-bulk-source]').forEach((button) => button.addEventListener('click', () => {
+  bulkSource = button.dataset.bulkSource;
+  document.querySelectorAll('[data-bulk-source]').forEach((item) => { const selected = item === button; item.classList.toggle('active', selected); item.setAttribute('aria-pressed', String(selected)); });
+  bookmarkImportForm.hidden = bulkSource !== 'bookmarks';
+  onlineImportForm.hidden = bulkSource === 'bookmarks';
+  bookmarkImportMessage.textContent = '';
+  if (bulkSource !== 'bookmarks') {
+    const [title, description, label, placeholder] = bulkSourceDetails[bulkSource];
+    document.querySelector('#online-import-title').textContent = title;
+    document.querySelector('#online-import-description').textContent = description;
+    document.querySelector('#online-import-label').textContent = label;
+    const input = document.querySelector('#online-import-input'); input.value = ''; input.placeholder = placeholder;
+    document.querySelector('#youtube-key-field').hidden = bulkSource !== 'youtube';
+    document.querySelector('#youtube-api-key').required = bulkSource === 'youtube';
+  }
+}));
+function showBulkResult(result) { bookmarkImportMessage.textContent = `收录完成：新增 ${result.imported} 条，跳过重复 ${result.duplicates} 条，无效链接 ${result.invalid} 条。`; }
+bookmarkImportForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = document.querySelector('#bookmark-import-submit');
+  const file = document.querySelector('#bookmark-file').files[0];
+  if (!file) return;
+  button.disabled = true;
+  document.querySelectorAll('[data-bulk-source]').forEach((item) => { item.disabled = true; });
+  bookmarkImportMessage.textContent = '正在读取书签文件……';
+  try {
+    const entries = parseBookmarks(await file.text(), document.querySelector('#bookmark-folders').checked);
+    if (!entries.length) throw new Error('没有找到书签，请选择浏览器导出的书签 HTML 文件。');
+    bookmarkImportMessage.textContent = `正在收录 ${entries.length} 条书签……`;
+    const result = await invoke('import_bookmarks', { entries });
+    await refresh(); showBulkResult(result);
+  } catch (error) { bookmarkImportMessage.textContent = String(error); }
+  finally { button.disabled = false; document.querySelectorAll('[data-bulk-source]').forEach((item) => { item.disabled = false; }); }
+});
+onlineImportForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = document.querySelector('#online-import-submit');
+  const source = bulkSource;
+  button.disabled = true;
+  document.querySelectorAll('[data-bulk-source]').forEach((item) => { item.disabled = true; });
+  bookmarkImportMessage.textContent = '正在读取收藏，数量较多时可能需要一些时间……';
+  try {
+    const result = await invoke('import_online_collection', { source, input: document.querySelector('#online-import-input').value, apiKey: source === 'youtube' ? document.querySelector('#youtube-api-key').value : '' });
+    await refresh(); showBulkResult(result);
+  } catch (error) { bookmarkImportMessage.textContent = String(error); }
+  finally { button.disabled = false; document.querySelectorAll('[data-bulk-source]').forEach((item) => { item.disabled = false; }); }
+});
 document.querySelector('#open-add').addEventListener('click', () => { renderTagChoices(form.elements.tags, document.querySelector('#add-tag-choices')); addDialog.showModal(); });
 document.querySelector('#close-add').addEventListener('click', () => addDialog.close());
 document.querySelector('#cancel-add').addEventListener('click', () => addDialog.close());
