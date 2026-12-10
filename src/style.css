@@ -22,7 +22,7 @@ body.resizing-columns { cursor: col-resize; user-select: none; }
 body.reader-fullscreen .column-resizer { display: none; }
 .sidebar { min-width: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 0 8px; border-right: 1px solid var(--rule); background: color-mix(in srgb, var(--page-background), #888 5%); }
 .brand-button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; min-height: 76px; padding: 8px 6px; border: 0; background: transparent; text-align: left; color: #202422; }
-.brand-subtitle { font-size: 12px; line-height: 1.3; color: #526257; }
+.brand-subtitle { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; line-height: 1.3; letter-spacing: 0.01em; color: #526257; }
 .brand-name { font: 700 18px/1.1 Georgia, "Songti SC", serif; }
 .navigation { display: flex; flex: 1; flex-direction: column; min-height: 0; padding-top: 12px; }
 .nav-item, .tag-filter { width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 42px; padding: 8px 12px; background: transparent; border: 0; border-radius: 6px; color: #505a54; text-align: left; font-size: 14px; }
