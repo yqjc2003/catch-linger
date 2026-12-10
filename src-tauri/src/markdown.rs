@@ -279,7 +279,7 @@ pub fn render_refs(input: &str, images: &[crate::image_store::ImageRef]) -> Resu
         if !crate::image_store::valid_hash(&image.hash) {
             return Err("图片索引无效".into());
         }
-        urls.insert(image.source.as_str(), format!("cl-image:{}", image.hash));
+        urls.insert(image.source.as_str(), format!("pagehub-image:{}", image.hash));
     }
     render_with_urls(input, urls)
 }
@@ -341,7 +341,7 @@ fn render_with_urls(input: &str, assets: std::collections::HashMap<&str,String>)
     let mut output = String::new();
     html::push_html(&mut output, events);
     Ok(ammonia::Builder::default()
-        .add_url_schemes(&["data", "cl-image"])
+        .add_url_schemes(&["data", "pagehub-image"])
         .clean(&output)
         .to_string())
 }

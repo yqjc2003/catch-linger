@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
         let html =
             crate::markdown::render_refs("![alt](one)", &refs(&db, Some(1)).unwrap()).unwrap();
-        assert!(html.contains(&format!("cl-image:{}", image.hash)));
+        assert!(html.contains(&format!("pagehub-image:{}", image.hash)));
         pack(&db, &dir).unwrap();
         assert_eq!(
             db.query_row("SELECT count(*) FROM backup_assets", [], |r| r

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { capture, localEndpoint } from '../../skills/catch-and-linger/scripts/capture.mjs';
+import { capture, localEndpoint } from '../../skills/pagehub/scripts/capture.mjs';
 
 describe('本地收录 Skill', () => {
   it('拒绝远程或带凭据的 MCP 地址', () => {
@@ -28,14 +28,14 @@ describe('本地收录 Skill', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     if (!address || typeof address === 'string') throw Error('本地测试服务启动失败');
-    const previousUrl = process.env.CATCHLINGER_MCP_URL;
-    process.env.CATCHLINGER_MCP_URL = `http://127.0.0.1:${address.port}/mcp`;
+    const previousUrl = process.env.PAGEHUB_MCP_URL;
+    process.env.PAGEHUB_MCP_URL = `http://127.0.0.1:${address.port}/mcp`;
     try {
       const results = await capture(['https://example.com/a', 'https://example.com/b']);
       expect(results.map((result: { status: string }) => result.status)).toEqual(['created', 'exists']);
       expect(methods).toEqual(['initialize', 'notifications/initialized', 'tools/call', 'tools/call']);
     } finally {
-      if (previousUrl === undefined) delete process.env.CATCHLINGER_MCP_URL; else process.env.CATCHLINGER_MCP_URL = previousUrl;
+      if (previousUrl === undefined) delete process.env.PAGEHUB_MCP_URL; else process.env.PAGEHUB_MCP_URL = previousUrl;
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }
   });

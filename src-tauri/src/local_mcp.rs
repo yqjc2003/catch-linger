@@ -129,16 +129,16 @@ impl LocalServer {
     }
 
     #[tool(
-        description = "Save an HTTP(S) URL to the local CatchLinger desktop collection. The desktop app extracts the page and uses its configured AI, if enabled. Existing URLs are left unchanged."
+        description = "Save an HTTP(S) URL to the local PageHub desktop collection. The desktop app extracts the page and uses its configured AI, if enabled. Existing URLs are left unchanged."
     )]
-    pub(crate) async fn catchlinger_save(
+    pub(crate) async fn pagehub_save(
         &self,
         Parameters(args): Parameters<CaptureUrl>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
         let logged_url = crate::stdio_mcp::log_url(&args.url);
         crate::stdio_mcp::log_event(
             "tool_started",
-            serde_json::json!({"tool":"catchlinger_save", "url":logged_url}),
+            serde_json::json!({"tool":"pagehub_save", "url":logged_url}),
         );
         let result: Result<CallToolResult, rmcp::ErrorData> = async {
         let url = Url::parse(args.url.trim())
@@ -239,17 +239,17 @@ impl LocalServer {
         if let Err(error) = &result {
             crate::stdio_mcp::log_event(
                 "tool_error",
-                serde_json::json!({"tool":"catchlinger_save", "url":logged_url, "message":error.message}),
+                serde_json::json!({"tool":"pagehub_save", "url":logged_url, "message":error.message}),
             );
         }
         result
     }
 
     #[tool(description = "List the tags already available in the local collection.")]
-    fn catchlinger_list_tags(&self) -> Result<CallToolResult, rmcp::ErrorData> {
+    fn pagehub_list_tags(&self) -> Result<CallToolResult, rmcp::ErrorData> {
         crate::stdio_mcp::log_event(
             "tool_started",
-            serde_json::json!({"tool":"catchlinger_list_tags"}),
+            serde_json::json!({"tool":"pagehub_list_tags"}),
         );
         let result: Result<CallToolResult, rmcp::ErrorData> = (|| {
             let conn = database(&self.app)
@@ -264,24 +264,24 @@ impl LocalServer {
         match &result {
             Ok(_) => crate::stdio_mcp::log_event(
                 "tool_completed",
-                serde_json::json!({"tool":"catchlinger_list_tags"}),
+                serde_json::json!({"tool":"pagehub_list_tags"}),
             ),
             Err(error) => crate::stdio_mcp::log_event(
                 "tool_error",
-                serde_json::json!({"tool":"catchlinger_list_tags", "message":error.message}),
+                serde_json::json!({"tool":"pagehub_list_tags", "message":error.message}),
             ),
         }
         result
     }
 
     #[tool(description = "Search the local collection by title, tag, or saved text.")]
-    fn catchlinger_search(
+    fn pagehub_search(
         &self,
         Parameters(args): Parameters<SearchQuery>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
         crate::stdio_mcp::log_event(
             "tool_started",
-            serde_json::json!({"tool":"catchlinger_search"}),
+            serde_json::json!({"tool":"pagehub_search"}),
         );
         let result: Result<CallToolResult, rmcp::ErrorData> = (|| {
             let conn = database(&self.app)
@@ -297,11 +297,11 @@ impl LocalServer {
         match &result {
             Ok(_) => crate::stdio_mcp::log_event(
                 "tool_completed",
-                serde_json::json!({"tool":"catchlinger_search"}),
+                serde_json::json!({"tool":"pagehub_search"}),
             ),
             Err(error) => crate::stdio_mcp::log_event(
                 "tool_error",
-                serde_json::json!({"tool":"catchlinger_search", "message":error.message}),
+                serde_json::json!({"tool":"pagehub_search", "message":error.message}),
             ),
         }
         result
@@ -311,8 +311,10 @@ impl LocalServer {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for LocalServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            "本机 CatchLinger 收藏。调用 catchlinger_save 后等待结果；重复网址不会覆盖原有收藏。"
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(rmcp::model::Implementation::new("PageHub", env!("CARGO_PKG_VERSION")))
+            .with_instructions(
+            "本机 PageHub 收藏。调用 pagehub_save 后等待结果；重复网址不会覆盖原有收藏。"
                 .to_string(),
         )
     }
@@ -384,7 +386,7 @@ pub fn get_mcp_settings(app: tauri::AppHandle) -> Result<McpSettings, String> {
         data_dir: crate::data_dir(&app)?.to_string_lossy().into_owned(),
         stdio_log_path: crate::data_dir(&app)?
             .join("logs")
-            .join("cl-mcp.log")
+            .join("pagehub-mcp.log")
             .to_string_lossy()
             .into_owned(),
         error,
@@ -482,9 +484,9 @@ mod tests {
     #[test]
     fn exposes_the_expected_local_tools() {
         let tools = LocalServer::tool_router();
-        assert!(tools.has_route("catchlinger_save"));
-        assert!(tools.has_route("catchlinger_search"));
-        assert!(tools.has_route("catchlinger_list_tags"));
+        assert!(tools.has_route("pagehub_save"));
+        assert!(tools.has_route("pagehub_search"));
+        assert!(tools.has_route("pagehub_list_tags"));
     }
 
     #[test]

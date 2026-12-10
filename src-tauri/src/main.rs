@@ -27,7 +27,7 @@ use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 use url::Url;
 
-const USER_AGENT: &str = concat!("CatchLinger/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("PageHub/", env!("CARGO_PKG_VERSION"));
 static DATABASE_INIT: Mutex<()> = Mutex::new(());
 static SECRET_FILE: Mutex<()> = Mutex::new(());
 #[cfg(target_os = "windows")]
@@ -48,26 +48,26 @@ struct Item {
 }
 
 fn data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let dir = match std::env::var_os("CATCHLINGER_DATA_DIR") {
+    let dir = match std::env::var_os("PAGEHUB_DATA_DIR").or_else(|| std::env::var_os("CATCHLINGER_DATA_DIR")) {
         Some(value) if !value.is_empty() => {
             let path = std::path::PathBuf::from(value);
             if !path.is_absolute() {
-                return Err("CATCHLINGER_DATA_DIR 必须是绝对路径".into());
+                return Err("PAGEHUB_DATA_DIR 必须是绝对路径".into());
             }
             path
         }
         _ => {
-            let old = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+            let root = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
             #[cfg(target_os = "windows")]
             {
-                let parent = old.parent().ok_or("无法确定本地数据目录")?;
-                let new = parent.join("catchlinger");
-                migrate_windows_data(&old, &new)?;
+                let parent = root.parent().ok_or("无法确定本地数据目录")?;
+                let new = root.join("library");
+                migrate_windows_library(parent, &new)?;
                 new
             }
             #[cfg(not(target_os = "windows"))]
             {
-                old
+                root
             }
         }
     };
@@ -76,8 +76,62 @@ fn data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 #[cfg(target_os = "windows")]
-fn migrate_windows_data(old: &std::path::Path, new: &std::path::Path) -> Result<(), String> {
+fn migrate_windows_library(parent: &std::path::Path, target: &std::path::Path) -> Result<(), String> {
     let _guard = DATA_MIGRATION.lock().map_err(|_| "无法迁移本地数据")?;
+    if target.is_dir() { return Ok(()); }
+    let root = target.parent().ok_or("无法确定资料库目录")?;
+    std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    // Publish the whole library at once, including offline assets and provider settings.
+    let staging = root.join(format!(".library-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&staging).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let old = parent.join("catchlinger");
+        let original = parent.join("tech.sxyicheng.catchlinger");
+        for name in [".env.local", "webdav.json", "baidu-session.json", "image-provider",
+                     "assets", "backups", "logs", "capture-browser"] {
+            let source = old.join(name);
+            if source.try_exists().map_err(|e| e.to_string())? {
+                copy_library_entry(&source, &staging.join(name)).map_err(|e| format!("无法迁移 {name}：{e}"))?;
+            }
+        }
+        migrate_windows_data(&original, &staging, &old)?;
+        match std::fs::rename(&staging, target) {
+            Ok(()) => Ok(()),
+            Err(_) if target.is_dir() => Ok(()),
+            Err(e) => Err(format!("无法启用 PageHub 资料库：{e}")),
+        }
+    })();
+    let _ = std::fs::remove_dir_all(staging);
+    result
+}
+
+#[cfg(target_os = "windows")]
+fn copy_library_entry(source: &std::path::Path, dest: &std::path::Path) -> std::io::Result<()> {
+    use std::os::windows::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(source)?;
+    if meta.file_attributes() & 0x400 != 0 {
+        return Err(std::io::Error::other("请先将重解析点还原为本地文件或目录"));
+    }
+    if meta.is_dir() {
+        std::fs::create_dir(dest)?;
+        for entry in std::fs::read_dir(source)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let renamed = match name.to_str() {
+                Some("cloud-sync-latest.sqlite3") => "pagehub-cloud-sync-latest.sqlite3".into(),
+                Some("cl-mcp.log") => "pagehub-mcp.log".into(),
+                _ => name,
+            };
+            copy_library_entry(&entry.path(), &dest.join(renamed))?;
+        }
+    } else {
+        std::fs::copy(source, dest)?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn migrate_windows_data(old: &std::path::Path, new: &std::path::Path, recent: &std::path::Path) -> Result<(), String> {
     std::fs::create_dir_all(new).map_err(|e| format!("无法创建数据目录：{e}"))?;
     let old_secret = old.join(".env.local");
     let new_secret = new.join(".env.local");
@@ -93,12 +147,12 @@ fn migrate_windows_data(old: &std::path::Path, new: &std::path::Path) -> Result<
             .write_all(&contents)
             .map_err(|e| format!("无法迁移密钥：{e}"))?;
     }
-    migrate_database(&[new, old], new)?;
+    migrate_database(&[new, recent, old], new)?;
     Ok(())
 }
 
 fn migrate_database(sources: &[&std::path::Path], new: &std::path::Path) -> Result<(), String> {
-    let new_db = new.join("catchlinger.sqlite3");
+    let new_db = new.join("pagehub.sqlite3");
     if new_db.exists() {
         return Ok(());
     }
@@ -106,6 +160,11 @@ fn migrate_database(sources: &[&std::path::Path], new: &std::path::Path) -> Resu
     for dir in sources {
         if !dir.is_dir() {
             continue;
+        }
+        let legacy_db = dir.join("catchlinger.sqlite3");
+        if legacy_db.is_file() {
+            candidates.push(legacy_db);
+            break;
         }
         for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
@@ -151,7 +210,7 @@ fn database(app: &tauri::AppHandle) -> Result<Connection, String> {
         .map_err(|_| "无法初始化本地数据库".to_string())?;
     let dir = data_dir(app)?;
     migrate_database(&[&dir], &dir)?;
-    let db_path = dir.join("catchlinger.sqlite3");
+    let db_path = dir.join("pagehub.sqlite3");
     let prior_modified = std::fs::metadata(&db_path).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis().min(i64::MAX as u128) as i64).unwrap_or(0);
     let conn = Connection::open(&db_path).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(5))
@@ -1588,7 +1647,7 @@ fn save_sync_backup(
             .open(&temporary)
             .and_then(|file| file.sync_all())
             .map_err(|e| e.to_string())?;
-        std::fs::rename(&temporary, dir.join("cloud-sync-latest.sqlite3"))
+        std::fs::rename(&temporary, dir.join("pagehub-cloud-sync-latest.sqlite3"))
             .map_err(|e| format!("无法更新同步备份：{e}"))
     })();
     if result.is_err() {
@@ -1603,13 +1662,13 @@ fn backup_filename() -> Result<String, String> {
         .map_err(|e| e.to_string())?
         .as_millis();
     Ok(format!(
-        "catchlinger-{stamp}-{}.sqlite3",
+        "pagehub-{stamp}-{}.sqlite3",
         uuid::Uuid::new_v4()
     ))
 }
 
 fn export_backup_path(folder: &std::path::Path, date: &str) -> std::path::PathBuf {
-    let base = format!("catchlinger-backup-{date}");
+    let base = format!("pagehub-backup-{date}");
     let mut path = folder.join(format!("{base}.db"));
     let mut number = 2;
     while path.exists() {
@@ -1740,14 +1799,14 @@ struct RestoreResult {
 #[tauri::command]
 async fn restore_backup(app: tauri::AppHandle, local_storage: std::collections::HashMap<String, String>) -> Result<Option<RestoreResult>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(path) = rfd::FileDialog::new().set_title("选择要还原的备份文件").add_filter("CatchLinger 备份", &["db", "sqlite3"]).pick_file() else { return Ok(None); };
+        let Some(path) = rfd::FileDialog::new().set_title("选择要还原的备份文件").add_filter("PageHub 备份", &["db", "sqlite3"]).pick_file() else { return Ok(None); };
         let dir = data_dir(&app)?;
         let temp = dir.join(format!(".restore-{}.db", uuid::Uuid::new_v4()));
         let result = (|| -> Result<RestoreResult, String> {
             let source = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| format!("无法打开备份：{e}"))?;
             let integrity: String = source.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|_| "备份文件无法校验")?;
             if integrity != "ok" { return Err("备份数据库损坏".into()); }
-            let version: String = source.query_row("SELECT value FROM backup_metadata WHERE key='format_version'", [], |r| r.get(0)).map_err(|_| "这不是受支持的 CatchLinger 备份")?;
+            let version: String = source.query_row("SELECT value FROM backup_metadata WHERE key='format_version'", [], |r| r.get(0)).map_err(|_| "这不是受支持的 PageHub 备份")?;
             if !matches!(version.as_str(), "1" | "2" | "3") { return Err("不支持此备份版本".into()); }
             for table in ["items", "settings", "reader_notes", "custom_tags", if version == "1" { "item_images" } else { "image_refs" }] {
                 let exists: bool = source.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)", [table], |r| r.get(0)).map_err(|_| "备份结构无效")?;
@@ -1807,9 +1866,9 @@ async fn export_browser_extension(format: String) -> Result<Option<String>, Stri
             return Err("不支持的插件包格式".into());
         }
         let (filename, extension, bytes): (&str, &str, &[u8]) = (
-            "catchlinger-extension.zip",
+            "pagehub-extension.zip",
             "zip",
-            include_bytes!(concat!(env!("OUT_DIR"), "/catchlinger-extension.zip")),
+            include_bytes!(concat!(env!("OUT_DIR"), "/pagehub-extension.zip")),
         );
         let Some(path) = rfd::FileDialog::new()
             .set_title("保存浏览器插件包")
@@ -1915,7 +1974,7 @@ fn main() {
             set_item_tags
         ])
         .run(tauri::generate_context!())
-        .expect("无法启动CatchLinger桌面应用");
+        .expect("无法启动 PageHub 桌面应用");
 }
 
 #[cfg(test)]
@@ -2164,7 +2223,7 @@ mod tests {
     #[test]
     fn detects_changes_from_another_database_connection() {
         let path = std::env::temp_dir().join(format!(
-            "catchlinger-watch-{}.sqlite3",
+            "pagehub-watch-{}.sqlite3",
             uuid::Uuid::new_v4()
         ));
         let observer = super::Connection::open(&path).unwrap();
@@ -2252,18 +2311,18 @@ mod tests {
     #[test]
     fn export_backup_uses_date_and_avoids_existing_files() {
         let dir =
-            std::env::temp_dir().join(format!("catchlinger-name-test-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("pagehub-name-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let first = super::export_backup_path(&dir, "20261130");
         assert_eq!(
             first.file_name().unwrap(),
-            "catchlinger-backup-20261130.db"
+            "pagehub-backup-20261130.db"
         );
         std::fs::write(&first, b"existing").unwrap();
         let second = super::export_backup_path(&dir, "20261130");
         assert_eq!(
             second.file_name().unwrap(),
-            "catchlinger-backup-20261130-2.db"
+            "pagehub-backup-20261130-2.db"
         );
         assert_eq!(std::fs::read(&first).unwrap(), b"existing");
         std::fs::remove_file(first).unwrap();
@@ -2300,20 +2359,24 @@ mod tests {
     #[test]
     fn migrates_local_data_without_overwriting_existing_data() {
         let root =
-            std::env::temp_dir().join(format!("catchlinger-migration-{}", uuid::Uuid::new_v4()));
-        let old = root.join("old");
-        let new = root.join("new");
+            std::env::temp_dir().join(format!("pagehub-migration-{}", uuid::Uuid::new_v4()));
+        let old = root.join("tech.sxyicheng.catchlinger");
+        let recent = root.join("catchlinger");
+        let new = root.join("tech.sxyicheng.pagehub").join("library");
+        std::fs::create_dir_all(recent.join("assets")).unwrap();
+        std::fs::write(recent.join("assets").join("example"), b"offline").unwrap();
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join(".env.local"), "test secret").unwrap();
         let db = super::Connection::open(old.join("previous.sqlite3")).unwrap();
         db.execute_batch("CREATE TABLE items (value TEXT); INSERT INTO items VALUES ('existing');")
             .unwrap();
-        super::migrate_windows_data(&old, &new).unwrap();
+        super::migrate_windows_library(&root, &new).unwrap();
+        assert_eq!(std::fs::read(new.join("assets").join("example")).unwrap(), b"offline");
         assert_eq!(
             std::fs::read_to_string(new.join(".env.local")).unwrap(),
             "test secret"
         );
-        let copied = super::Connection::open(new.join("catchlinger.sqlite3")).unwrap();
+        let copied = super::Connection::open(new.join("pagehub.sqlite3")).unwrap();
         assert_eq!(
             copied
                 .query_row("SELECT value FROM items", [], |row| row.get::<_, String>(0))
@@ -2323,7 +2386,7 @@ mod tests {
         copied
             .execute("UPDATE items SET value = 'new'", [])
             .unwrap();
-        super::migrate_windows_data(&old, &new).unwrap();
+        super::migrate_windows_library(&root, &new).unwrap();
         assert_eq!(
             copied
                 .query_row("SELECT value FROM items", [], |row| row.get::<_, String>(0))

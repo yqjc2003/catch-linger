@@ -655,7 +655,7 @@ async function showMcpSettings() {
   const settings = await invoke('get_mcp_settings');
   document.querySelector('#mcp-enabled').checked = settings.enabled;
   document.querySelector('#mcp-url').value = settings.url;
-  document.querySelector('#mcp-stdio-config').value = JSON.stringify({ mcpServers: { catchlinger: { command: settings.stdio_command, env: { CATCHLINGER_DATA_DIR: settings.data_dir } } } }, null, 2);
+  document.querySelector('#mcp-stdio-config').value = JSON.stringify({ mcpServers: { pagehub: { command: settings.stdio_command, env: { PAGEHUB_DATA_DIR: settings.data_dir } } } }, null, 2);
   document.querySelector('#mcp-data-dir').value = settings.data_dir;
   document.querySelector('#mcp-log-path').value = settings.stdio_log_path;
   showSettingsFeedback('mcp', settings.error || '');
@@ -1181,7 +1181,7 @@ function renderReaderImages(html, itemId, version) {
   readerImageObserver?.disconnect();
   const template = document.createElement('template');
   template.innerHTML = html;
-  const images = template.content.querySelectorAll('img[src^="cl-image:"]');
+  const images = template.content.querySelectorAll('img[src^="pagehub-image:"]');
   const pending = new Map();
   async function load(image) {
     if (!image.isConnected || version !== readerVersion) return;
@@ -1213,7 +1213,7 @@ function renderReaderImages(html, itemId, version) {
     }
   });
   for (const image of images) {
-    image.dataset.assetHash = image.getAttribute('src').slice('cl-image:'.length);
+    image.dataset.assetHash = image.getAttribute('src').slice('pagehub-image:'.length);
     image.removeAttribute('src');
     image.classList.add('reader-image-placeholder');
     if (!image.alt) image.alt = '文章图片';

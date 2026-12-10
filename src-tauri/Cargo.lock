@@ -563,36 +563,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "catchlinger-desktop"
-version = "0.3.0"
-dependencies = [
- "ammonia",
- "axum",
- "base64 0.22.1",
- "chrono",
- "futures-util",
- "htmd",
- "markup5ever_rcdom",
- "open",
- "pulldown-cmark",
- "reqwest 0.12.28",
- "rfd",
- "ring",
- "rmcp",
- "rusqlite",
- "scraper",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tokio",
- "url",
- "uuid",
- "webview2-com",
- "windows",
-]
-
-[[package]]
 name = "cc"
 version = "1.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3008,6 +2978,36 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "pagehub-desktop"
+version = "0.3.0"
+dependencies = [
+ "ammonia",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "futures-util",
+ "htmd",
+ "markup5ever_rcdom",
+ "open",
+ "pulldown-cmark",
+ "reqwest 0.12.28",
+ "rfd",
+ "ring",
+ "rmcp",
+ "rusqlite",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tokio",
+ "url",
+ "uuid",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]

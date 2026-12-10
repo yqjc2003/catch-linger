@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CatchLinger",
+  "productName": "PageHub",
   "version": "0.3.0",
-  "identifier": "tech.sxyicheng.catchlinger",
+  "identifier": "tech.sxyicheng.pagehub",
   "build": { "frontendDist": "../src" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "CatchLinger", "width": 1100, "height": 760, "minWidth": 680, "minHeight": 480 }],
+    "windows": [{ "title": "PageHub", "width": 1100, "height": 760, "minWidth": 680, "minHeight": 480 }],
     "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' asset: data:; connect-src ipc: http://ipc.localhost" }
   },
-  "bundle": { "active": true, "publisher": "catchlinger", "targets": ["nsis"], "icon": ["icons/icon.ico"], "windows": { "nsis": { "installerHooks": "./installer-hooks.nsh" } } }
+  "bundle": { "active": true, "publisher": "PageHub", "targets": ["nsis"], "icon": ["icons/icon.ico"], "windows": { "nsis": { "installerHooks": "./installer-hooks.nsh" } } }
 }

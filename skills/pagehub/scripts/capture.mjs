@@ -10,7 +10,7 @@ export function localEndpoint(value = 'http://127.0.0.1:46917/mcp') {
 export async function capture(urls) {
   if (!urls.length) throw new Error('请提供至少一个 HTTP(S) 网址。');
   for (const raw of urls) { const url = new URL(raw); if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) throw new Error('仅支持 HTTP(S) 网址。'); }
-  const endpoint = localEndpoint(process.env.CATCHLINGER_MCP_URL);
+  const endpoint = localEndpoint(process.env.PAGEHUB_MCP_URL);
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' };
   async function call(method, params, id) {
     const request = { jsonrpc: '2.0', method, params, ...(id === undefined ? {} : { id }) };
@@ -23,12 +23,12 @@ export async function capture(urls) {
     if (result.error) throw new Error(result.error.message || 'MCP 请求失败');
     return result.result;
   }
-  await call('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'catch-and-linger-skill', version: '1.0.0' } }, 1);
+  await call('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'pagehub-skill', version: '1.0.0' } }, 1);
   await call('notifications/initialized', {}, undefined);
   const results = [];
   for (const url of urls) {
     try {
-      const result = await call('tools/call', { name: 'catchlinger_save', arguments: { url } }, results.length + 2);
+      const result = await call('tools/call', { name: 'pagehub_save', arguments: { url } }, results.length + 2);
       if (result?.isError) throw new Error(result.content?.[0]?.text || '收录失败');
       results.push(JSON.parse(result.content[0].text));
     } catch (error) { results.push({ url, status: 'error', error: error.message }); }

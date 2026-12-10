@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "CatchLinger",
-  "version": "0.1.0",
-  "description": "主动收录时读取当前页面并交给本机CatchLinger客户端处理；配置 AI 时页面内容可能发送给 AI 服务。",
+  "name": "PageHub",
+  "version": "0.2.0",
+  "description": "主动收录时读取当前页面并交给本机 PageHub 客户端处理；配置 AI 时页面内容可能发送给 AI 服务。",
   "permissions": ["activeTab", "contextMenus", "scripting", "nativeMessaging"],
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnbwdBS3KaVW/x9pV2hOHAAyPiOVlDOcaUs76Wps5U4RTeiHPt2SQ9MxcnEUWMSCoJhzRsiTQ/M4qSM4xHRIdFZwbuOQLyFzhaDagQwaY4bN2++qnQibAoW19CZxPxr+n4OEohejDY/D4TsTw+HhHI0E9QwaM0qofl42KA4oUNJ0njTRDxfW/ZfFDnwkYqw4tCHwsv84n2I1rzB4cQZmFVf0Lifj+iuggJN3Aa8Xg4IGE1BD4/lqo886sohWqqSfqc4k/reqz+gIO1P6tdcLNDvQleDMMYYZUF9KlAeEjkW28bznagy0nJbofHudi/mCkM/89KsNS+HQioKbmV3pJ2wIDAQAB",
   "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },

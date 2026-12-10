@@ -6,7 +6,7 @@ const MAX_MESSAGE: usize = 32 * 1024 * 1024;
 
 pub fn is_native_executable() -> bool {
     std::env::current_exe().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()))
-        .is_some_and(|name| name == "cl-native")
+        .is_some_and(|name| name == "pagehub-native")
 }
 
 fn read_message(input: &mut impl Read) -> Result<Value, String> {
@@ -29,7 +29,7 @@ pub fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let cli = args.get(1).is_some_and(|s| s == "save");
     let request = if cli {
-        json!({"url": args.get(2).ok_or("用法：cl-native.exe save <HTTP(S) URL>")?})
+        json!({"url": args.get(2).ok_or("用法：pagehub-native.exe save <HTTP(S) URL>")?})
     } else {
         match read_message(&mut std::io::stdin().lock()) {
             Ok(value) => value,
@@ -45,7 +45,7 @@ pub fn run() -> Result<(), String> {
             let url = request.get("url").and_then(Value::as_str).ok_or("缺少网址")?.to_owned();
             let page = match request.get("page") { Some(value) if !value.is_null() => Some(serde_json::from_value(value.clone()).map_err(|e| format!("页面数据无效：{e}"))?), _ => None };
             let result = crate::local_mcp::LocalServer::new(handle.clone())
-                .catchlinger_save(Parameters(crate::local_mcp::CaptureUrl { url, page })).await.map_err(|e| e.message.to_string())?;
+                .pagehub_save(Parameters(crate::local_mcp::CaptureUrl { url, page })).await.map_err(|e| e.message.to_string())?;
             let value = serde_json::to_value(result).map_err(|e| e.to_string())?;
             let content = value.pointer("/content/0/text").and_then(Value::as_str).ok_or("收录结果无效")?;
             serde_json::from_str(content).map_err(|e| format!("收录结果无效：{e}"))

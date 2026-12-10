@@ -16,8 +16,8 @@ async function capture(tab) {
   const payload = { url: url.href, page };
   if (new TextEncoder().encode(JSON.stringify(payload)).length > 32 * 1024 * 1024) throw Error('页面内容过大，无法收录。');
   let result;
-  try { result = await chrome.runtime.sendNativeMessage('tech.sxyicheng.catchlinger', payload); }
-  catch { throw Error('无法连接本机收录程序，请重新安装最新版 CatchLinger。'); }
+  try { result = await chrome.runtime.sendNativeMessage('tech.sxyicheng.pagehub', payload); }
+  catch { throw Error('无法连接本机收录程序，请重新安装最新版 PageHub。'); }
   if (!result?.ok) throw Error(result?.error || '收录失败。');
   const data = result.data;
   return data.status === 'exists' ? '链接已收录。' : data.warning || '已保存到本地收藏。';

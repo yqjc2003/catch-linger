@@ -40,11 +40,13 @@ fn sync_decision(local: i64, remote: Option<i64>, mode: &str) -> Result<Option<c
     crate::sync_decision::allow_mode(decision, mode).map_err(str::to_string)
 }
 fn remote_directory(raw: &str) -> Result<url::Url, String> {
-    endpoint(raw)?.join("app/catchlinger/").map_err(|_| "WebDAV 备份目录无效".into())
+    endpoint(raw)?.join("app/pagehub/").map_err(|_| "WebDAV 备份目录无效".into())
 }
+const LEGACY_DIRECTORY: &str = "app/catchlinger/";
+
 async fn ensure_directories(client: &reqwest::Client, config: &Config) -> Result<url::Url, String> {
     let base = endpoint(&config.url)?;
-    for part in ["app/", "app/catchlinger/"] {
+    for part in ["app/", "app/pagehub/"] {
         let url = base.join(part).map_err(|_| "WebDAV 备份目录无效")?;
         let check = client.request(reqwest::Method::from_bytes(b"PROPFIND").unwrap(), url.clone())
             .basic_auth(&config.username, Some(&config.password)).header("Depth", "0")
@@ -77,12 +79,13 @@ pub(crate) async fn fetch_image(
     let url = remote_directory(&config.url)?
         .join(&format!("assets/{}", image.hash))
         .map_err(|_| "图片路径无效")?;
-    let mut res = client(&config)?
-        .get(url)
-        .basic_auth(&config.username, Some(&config.password))
-        .send()
-        .await
-        .map_err(network_error)?;
+    let client = client(&config)?;
+    let get = |url| client.get(url).basic_auth(&config.username, Some(&config.password)).send();
+    let mut res = get(url).await.map_err(network_error)?;
+    if res.status() == reqwest::StatusCode::NOT_FOUND {
+        let legacy = endpoint(&config.url)?.join(&format!("{LEGACY_DIRECTORY}assets/{}", image.hash)).map_err(|_| "图片路径无效")?;
+        res = get(legacy).await.map_err(network_error)?;
+    }
     if !res.status().is_success() {
         return Err(status_error(res.status()));
     }
@@ -184,8 +187,16 @@ pub(crate) async fn webdav_sync(app: tauri::AppHandle, local_storage: HashMap<St
     let _sync = crate::CLOUD_SYNC_LOCK.lock().await;
     let config = load(&app)?;
     let client = client(&config)?;
-    let url = ensure_directories(&client, &config).await?.join("catchlinger.db").map_err(|_| "WebDAV 地址无效")?;
-    let response = client.get(url.clone()).basic_auth(&config.username, Some(&config.password)).send().await.map_err(network_error)?;
+    let url = remote_directory(&config.url)?.join("pagehub.db").map_err(|_| "WebDAV 地址无效")?;
+    let get = |url| client.get(url).basic_auth(&config.username, Some(&config.password)).send();
+    let mut source = url.clone();
+    let mut response = get(source.clone()).await.map_err(network_error)?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        let old = endpoint(&config.url)?.join(&format!("{LEGACY_DIRECTORY}catchlinger.db")).map_err(|_| "旧备份地址无效")?;
+        response = get(old.clone()).await.map_err(network_error)?;
+        if response.status().is_success() { source = old; }
+    }
+    let old_name = source != url;
     let status = response.status();
     let etag = response.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
     if status != reqwest::StatusCode::NOT_FOUND && !status.is_success() { return Err(format!("读取 WebDAV 备份 GET {} 失败：HTTP {status}", url.path())); }
@@ -209,24 +220,30 @@ pub(crate) async fn webdav_sync(app: tauri::AppHandle, local_storage: HashMap<St
             let db = rusqlite::Connection::open_with_flags(&remote_path,rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
             crate::image_store::legacy(&db)?
         } else { false };
-        match sync_decision(local_time, remote_time, &config.mode)?.map(|decision| crate::sync_decision::upgrade_snapshot(decision,legacy,&config.mode)) {
+        match sync_decision(local_time, remote_time, &config.mode)?.map(|decision| crate::sync_decision::upgrade_snapshot(decision,legacy || old_name,&config.mode)) {
             Some(crate::sync_decision::SyncDecision::Unchanged) => Ok("本地与 WebDAV 已是最新".into()),
             Some(crate::sync_decision::SyncDecision::Upload) => {
                 observer.execute("VACUUM INTO ?1", [local_path.to_string_lossy().as_ref()]).map_err(|e| format!("创建快照失败：{e}"))?;
                 if crate::baidu_auth::snapshot_time(&local_path)? != local_time || crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
                 crate::save_sync_backup(&app, &local_storage, Some(&local_path))?;
+                ensure_directories(&client,&config).await?;
                 upload_images(&dir,&client,&config,&local_path).await?;
                 if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("上传图片期间本地数据发生变化，请重试".into()); }
                 let bytes = std::fs::read(&local_path).map_err(|_| "读取快照失败")?;
                 let mut request = client.put(url.clone()).basic_auth(&config.username, Some(&config.password)).header(reqwest::header::CONTENT_TYPE, "application/octet-stream");
-                request = match etag { Some(tag) => request.header(reqwest::header::IF_MATCH, tag), None => request.header(reqwest::header::IF_NONE_MATCH, "*") };
+                if old_name {
+                    let check = client.head(source.clone()).basic_auth(&config.username, Some(&config.password)).header(reqwest::header::IF_MATCH, etag.as_deref().unwrap()).send().await.map_err(network_error)?;
+                    if !check.status().is_success() || check.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()) != etag.as_deref() { return Err("旧版云端备份已变化，请重试".into()); }
+                }
+                request = match etag.filter(|_| !old_name) { Some(tag) => request.header(reqwest::header::IF_MATCH, tag), None => request.header(reqwest::header::IF_NONE_MATCH, "*") };
                 let response = request.body(bytes).send().await.map_err(|_| "上传 WebDAV 备份失败")?;
                 if !response.status().is_success() { return Err(format!("上传 WebDAV 备份 PUT {} 失败：HTTP {}", url.path(), response.status())); }
                 Ok("本地数据较新，已同步到 WebDAV".into())
             },
             None => Ok("当前同步方向不允许覆盖较旧的一端，已跳过".into()),
             Some(crate::sync_decision::SyncDecision::Download) => {
-                let check = client.get(url).basic_auth(&config.username, Some(&config.password)).header(reqwest::header::IF_MATCH, etag.as_ref().unwrap()).send().await.map_err(|_| "无法确认云端数据")?;
+                if old_name && client.head(url).basic_auth(&config.username, Some(&config.password)).send().await.map_err(network_error)?.status() != reqwest::StatusCode::NOT_FOUND { return Err("云端已出现 PageHub 备份，请重试".into()); }
+                let check = client.get(source).basic_auth(&config.username, Some(&config.password)).header(reqwest::header::IF_MATCH, etag.as_ref().unwrap()).send().await.map_err(|_| "无法确认云端数据")?;
 
                 if !check.status().is_success() || check.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()) != etag.as_deref() { return Err("云端数据已变化，请重试".into()); }
                 crate::save_sync_backup(&app, &local_storage, None)?;
@@ -313,8 +330,8 @@ mod tests {
     fn validates_and_normalizes_directory_url() {
         assert_eq!(endpoint("https://192.168.31.168:5006").unwrap().as_str(), "https://192.168.31.168:5006/");
         assert!(endpoint("https://name:secret@example.com/").is_err());
-        assert_eq!(remote_directory("https://192.168.31.168:5006/").unwrap().as_str(), "https://192.168.31.168:5006/app/catchlinger/");
-        assert_eq!(remote_directory("https://example.com/dav/").unwrap().as_str(), "https://example.com/dav/app/catchlinger/");
+        assert_eq!(remote_directory("https://192.168.31.168:5006/").unwrap().as_str(), "https://192.168.31.168:5006/app/pagehub/");
+        assert_eq!(remote_directory("https://example.com/dav/").unwrap().as_str(), "https://example.com/dav/app/pagehub/");
     }
 }
 

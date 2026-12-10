@@ -1,8 +1,10 @@
-# CatchLinger
+# PageHub
+
+All You Need Is Calm.
 
 [English](README.md) | **简体中文**
 
-CatchLinger是本地优先的桌面收藏与阅读应用，用于收录链接、阅读文章和整理笔记。客户端基于 Rust 和 Tauri，使用操作系统自带的 WebView，不内嵌 Chrome，也不依赖在线账号或托管后端。收藏保存在本机 SQLite 中。
+PageHub 是本地优先的桌面收藏与阅读应用，用于收录链接、阅读文章和整理笔记。客户端基于 Rust 和 Tauri，使用操作系统自带的 WebView，不内嵌 Chrome，也不依赖在线账号或托管后端。收藏保存在本机 SQLite 中。
 
 ## 主要功能
 
@@ -40,17 +42,19 @@ Windows 安装程序生成在 `src-tauri/target/release/bundle/nsis/`。首次�
 
 在客户端「设置 → MCP 设置」启用服务。服务默认关闭，仅监听 `127.0.0.1:46917`，随客户端退出而停止；开启后下次启动客户端会自动恢复。本机程序无需密钥即可访问服务。
 
-MCP 客户端使用 Streamable HTTP 连接 `http://127.0.0.1:46917/mcp`。服务提供 `catchlinger_save`、`catchlinger_search` 和 `catchlinger_list_tags`；重复收录已有网址不会覆盖原收藏。
+MCP 客户端使用 Streamable HTTP 连接 `http://127.0.0.1:46917/mcp`。服务提供 `pagehub_save`、`pagehub_search` 和 `pagehub_list_tags`；重复收录已有网址不会覆盖原收藏。
 
-也可以使用 stdio 接入：打开「设置 → MCP 设置」，复制其中生成的 `mcpServers` 配置，客户端会按需启动 `cl-mcp.exe`。它直接访问本地数据，不需要运行CatchLinger或启用 HTTP 服务；更新应用后请重新复制配置。
+也可以使用 stdio 接入：打开「设置 → MCP 设置」，复制其中生成的 `mcpServers` 配置，客户端会按需启动 `pagehub-mcp.exe`。它直接访问本地数据，不需要运行 PageHub 或启用 HTTP 服务；更新应用后请重新复制配置。
 
-[catch-and-linger Skill](skills/catch-and-linger/SKILL.md) 可将网址交给正在运行的客户端。Windows 下执行 `pnpm skill:install` 可为当前用户安装 Skill。[浏览器扩展](extension/)通过 Native Messaging 按需启动本机收录程序，无需运行客户端或启用 MCP。安装 Windows 安装包后，以未打包扩展方式加载；安装程序会为当前用户注册 Chrome 和 Edge 的本机程序。插件使用当前浏览器页面的内容，消息上限为 32 MiB。
+[PageHub Skill](skills/pagehub/SKILL.md) 可将网址交给正在运行的客户端。Windows 下执行 `pnpm skill:install` 可为当前用户安装 Skill。[浏览器扩展](extension/)通过 Native Messaging 按需启动本机收录程序，无需运行客户端或启用 MCP。安装 Windows 安装包后，以未打包扩展方式加载；安装程序会为当前用户注册 Chrome 和 Edge 的本机程序。插件使用当前浏览器页面的内容，消息上限为 32 MiB。
 
 ## 数据与限制
 
-SQLite 数据库和归档图片位于应用的本地数据目录，AI 密钥保存在该目录的 `.env.local`；阅读位置保存在本地 WebView 存储中。开发或隔离测试可使用环境变量 `CATCHLINGER_DATA_DIR` 指定其他绝对路径，此操作不会迁移已有数据。
+SQLite 数据库和归档图片位于应用的本地数据目录，AI 密钥保存在该目录的 `.env.local`；阅读位置保存在本地 WebView 存储中。开发或隔离测试可使用环境变量 `PAGEHUB_DATA_DIR` 指定其他绝对路径，此操作不会迁移已有数据。
 
-Windows 默认数据目录为 `%LOCALAPPDATA%\catchlinger`。首次启动时会从旧目录 `tech.sxyicheng.catchlinger` 复制数据库和密钥，已存在的新文件不会被覆盖；旧目录继续保留，也用于兼容原有阅读位置。升级前请退出旧版客户端。
+Windows 资料库位于 `%LOCALAPPDATA%\tech.sxyicheng.pagehub\library`，数据库名为 `pagehub.sqlite3`。升级前退出旧客户端和 MCP 进程。首次打开时会复制旧版资料库、离线图片、备份和服务设置；安装程序会迁移已有的 WebView2 阅读记录。升级后请重新复制 stdio 配置，并重新加载新版浏览器扩展。
+
+WebDAV 使用 `app/pagehub/pagehub.db`，百度网盘使用 `/apps/PageHub/pagehub.db` 和 `pagehub.sync.json`。首次同步会检查可访问的旧备份，按同步方向和更新时间处理；新快照写入 PageHub 目录。百度开放平台应用需要有 `/apps/PageHub` 的写权限。如果新授权无法读取旧目录，请先将旧目录里的数据库、同步记录和 assets 移入新授权目录，保留文件名。
 
 Microsoft 账号同步尚未实现；旧托管服务的数据不会自动迁移。
 
@@ -68,7 +72,7 @@ AI 设置支持 OpenAI 兼容的 API 地址、模型、密钥及自定义系统�
 
 AI 诊断弹窗默认关闭，可在「AI 设置」中勾选启用；提示词与模型响应详情只保留在当前会话中，关闭诊断时清除。脱敏诊断日志继续保存在本机，不包含提示词、响应正文或 API Key。
 
-云同步实际上传或还原前，应用会更新本地恢复文件 `backups/cloud-sync-latest.sqlite3`。这份备份包含 AI 和 MCP 配置及密钥；手动导出备份默认不包含 Agent 配置，可按需勾选。stdio MCP 日志位于数据目录的 `logs/cl-mcp.log`，记录的 URL 省略查询参数和片段，但仍可能包含路径。
+云同步实际上传或还原前，应用会更新本地恢复文件 `backups/pagehub-cloud-sync-latest.sqlite3`。这份备份包含 AI 和 MCP 配置及密钥；手动导出备份默认不包含 Agent 配置，可按需勾选。stdio MCP 日志位于数据目录的 `logs/pagehub-mcp.log`，记录的 URL 省略查询参数和片段，但仍可能包含路径。
 
 升级后首次打开资料库时，应用会把旧库中的图片写入数据目录下的 `assets/<哈希前两位>/<SHA-256>`，校验后压实 SQLite。百度网盘和 WebDAV 各自只补传缺少的图片，再发布正文和图片索引。新设备先恢复文章，图片滚动到可见区域时下载并缓存，离线时可阅读正文和已缓存图片。使用同一云端资料库的设备都需要升级。
 

@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CatchLinger</title><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PageHub</title><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
 <body>
 <div class="workspace">
   <nav id="sidebar" class="sidebar" aria-label="收藏导航">
-    <button id="show-library" class="brand-button" type="button"><span class="brand-name">CatchLinger</span><span class="brand-subtitle">Catch and Linger</span></button>
+    <button id="show-library" class="brand-button" type="button"><span class="brand-name">PageHub</span><span class="brand-subtitle" lang="en">All You Need Is Calm.</span></button>
     <div class="navigation">
       <button class="nav-item active" type="button" data-view="unread"><span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M9.5 19.5v-6h5v6"/></svg>首页</span><span id="count-unread"></span></button>
       <button class="nav-item" type="button" data-view="liked"><span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg>喜欢</span><span id="count-liked"></span></button>
@@ -119,7 +119,7 @@
   <form id="annotation-form" class="stack"><div><p class="hint">选中内容</p><blockquote id="annotation-quote" class="annotation-quote"></blockquote></div><label>批注<textarea id="annotation-input" maxlength="10000" rows="5" placeholder="可留空，仅收藏原文"></textarea></label><div><button type="submit">保存批注</button></div></form><p id="annotation-message" role="status"></p>
 </dialog>
 <dialog id="bookmark-import-dialog" aria-labelledby="bookmark-import-heading">
-  <div class="dialog-head"><div><h2 id="bookmark-import-heading">批量收录</h2><p>将已有的收藏带到 CatchLinger</p></div><button id="close-bookmark-import" class="text-button" type="button" aria-label="关闭">✕</button></div>
+  <div class="dialog-head"><div><h2 id="bookmark-import-heading">批量收录</h2><p>将已有的收藏带到 PageHub</p></div><button id="close-bookmark-import" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <div class="bulk-layout">
     <nav class="bulk-sources" aria-label="选择收藏来源">
       <button type="button" class="bulk-source active" data-bulk-source="bookmarks" aria-pressed="true"><span class="bulk-source-icon">书</span><span>浏览器书签<small>HTML 文件</small></span></button>
@@ -196,16 +196,16 @@
       <label>密码或应用专用密码<input id="webdav-password" type="password" autocomplete="new-password" placeholder="已保存时留空可沿用"></label>
       <label class="mcp-switch"><input id="webdav-insecure" type="checkbox">允许不受信任的 HTTPS 证书（仅限可信内网）</label>
       <p class="hint">开启后不会验证服务器身份，可能泄露密码；建议配置受信任且匹配地址的证书。</p>
-      <p class="hint">凭据保存在本机应用数据目录；建议使用 HTTPS 和应用专用密码。同步文件保存在所填地址下的 app/catchlinger/catchlinger.db，缺失的目录会自动创建。</p>
+      <p class="hint">凭据保存在本机应用数据目录；建议使用 HTTPS 和应用专用密码。同步文件保存在所填地址下的 app/pagehub/pagehub.db，缺失的目录会自动创建。</p>
       <div class="backup-buttons"><button class="backup-primary" type="submit">测试并保存</button><button id="webdav-sync" class="backup-secondary" type="button" disabled>立即同步</button></div>
       <p id="webdav-status" class="backup-cloud-status" role="status" aria-live="polite"></p>
     </form>
-    <form id="cloud-auth-form" class="backup-actions" hidden><div class="backup-action-heading"><div><strong>百度网盘同步</strong><p class="hint">启动时和之后每小时同步。先上传缺少的图片，再发布正文；还原后阅读时按需加载图片。</p></div></div><label class="mcp-switch"><input id="baidu-enabled" type="checkbox">启用百度网盘自动同步</label><label>同步方式<select id="baidu-mode"><option value="bidirectional">读写：双向同步</option><option value="pull">只读：从百度网盘获取</option><option value="push">只写：推送到百度网盘</option></select></label><p class="hint">同步采用较新快照；只读和只写不会用较旧的数据覆盖较新数据。</p><div class="backup-buttons"><button id="cloud-authorize" class="backup-primary" type="submit">连接百度网盘</button><button id="cloud-upload" class="backup-secondary" type="button" disabled>立即同步</button></div><div id="cloud-auth-step" hidden><details class="backup-help"><summary>授权窗口无法使用？</summary><p class="hint">可在系统浏览器完成授权，然后粘贴结果地址。</p><button id="cloud-auth-external" class="backup-secondary" type="button">使用系统浏览器</button><label>授权结果地址<input id="cloud-callback" type="password" autocomplete="off"></label><button id="cloud-auth-finish" class="backup-secondary" type="button">完成授权</button></details></div><div id="cloud-progress-container" class="cloud-progress" hidden><progress id="cloud-progress" max="100" aria-label="百度网盘同步进度"></progress><span id="cloud-progress-percent" aria-hidden="true"></span></div><p id="cloud-auth-status" class="backup-cloud-status" role="status" aria-live="polite"></p></form>
+    <form id="cloud-auth-form" class="backup-actions" hidden><div class="backup-action-heading"><div><strong>百度网盘同步</strong><p class="hint">备份保存在 /apps/PageHub/pagehub.db。启动时和之后每小时同步，先上传缺少的图片，再发布正文。</p></div></div><label class="mcp-switch"><input id="baidu-enabled" type="checkbox">启用百度网盘自动同步</label><label>同步方式<select id="baidu-mode"><option value="bidirectional">读写：双向同步</option><option value="pull">只读：从百度网盘获取</option><option value="push">只写：推送到百度网盘</option></select></label><p class="hint">同步采用较新快照；只读和只写不会用较旧的数据覆盖较新数据。</p><div class="backup-buttons"><button id="cloud-authorize" class="backup-primary" type="submit">连接百度网盘</button><button id="cloud-upload" class="backup-secondary" type="button" disabled>立即同步</button></div><div id="cloud-auth-step" hidden><details class="backup-help"><summary>授权窗口无法使用？</summary><p class="hint">可在系统浏览器完成授权，然后粘贴结果地址。</p><button id="cloud-auth-external" class="backup-secondary" type="button">使用系统浏览器</button><label>授权结果地址<input id="cloud-callback" type="password" autocomplete="off"></label><button id="cloud-auth-finish" class="backup-secondary" type="button">完成授权</button></details></div><div id="cloud-progress-container" class="cloud-progress" hidden><progress id="cloud-progress" max="100" aria-label="百度网盘同步进度"></progress><span id="cloud-progress-percent" aria-hidden="true"></span></div><p id="cloud-auth-status" class="backup-cloud-status" role="status" aria-live="polite"></p></form>
   </div>
 </dialog>
 <dialog id="extension-dialog" aria-labelledby="extension-heading">
   <div class="dialog-head"><h2 id="extension-heading">浏览器插件</h2><button id="close-extension" class="text-button" type="button" aria-label="关闭">✕</button></div>
-  <div class="stack"><p>在 Chrome 或 Edge 中点击插件图标，或在网页右键菜单选择“收录”，即可将当前网页交给CatchLinger。</p><p class="hint">插件调用本机收录程序，无需启动客户端或启用 MCP 服务。首次使用前请安装最新版 CatchLinger。</p><p class="hint">下载 ZIP 后解压到固定文件夹。在 Edge 打开 edge://extensions，或在 Chrome 打开 chrome://extensions，开启开发者模式，点击“加载解压缩的扩展”，选择包含 manifest.json 的文件夹。安装后请保留该文件夹，并可将插件固定到工具栏。</p><div><button id="export-extension" type="button">下载 ZIP 插件包</button></div><p id="extension-status" role="status"></p></div>
+  <div class="stack"><p>在 Chrome 或 Edge 中点击插件图标，或在网页右键菜单选择“收录”，即可将当前网页交给 PageHub。</p><p class="hint">插件调用本机收录程序，无需启动客户端或启用 MCP 服务。首次使用前请安装最新版 PageHub。</p><p class="hint">下载 ZIP 后解压到固定文件夹。在 Edge 打开 edge://extensions，或在 Chrome 打开 chrome://extensions，开启开发者模式，点击“加载解压缩的扩展”，选择包含 manifest.json 的文件夹。安装后请保留该文件夹，并可将插件固定到工具栏。</p><div><button id="export-extension" type="button">下载 ZIP 插件包</button></div><p id="extension-status" role="status"></p></div>
 </dialog>
 <dialog id="reader-settings-dialog" aria-labelledby="reader-settings-heading">
   <div class="dialog-head"><h2 id="reader-settings-heading">阅读设置</h2><button id="close-reader-settings" class="text-button" type="button" aria-label="关闭">✕</button></div>
@@ -238,20 +238,20 @@
   <div class="dialog-head"><h2 id="mcp-heading">本地 MCP 服务</h2><button id="close-mcp" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <form id="mcp-form" class="stack">
     <label class="mcp-switch"><input id="mcp-enabled" type="checkbox">启动时启用本地 MCP 服务</label>
-    <p class="hint">此开关仅控制 HTTP 服务。stdio 由 MCP 客户端启动，不需要启动CatchLinger或启用 HTTP 服务。</p>
+    <p class="hint">此开关仅控制 HTTP 服务。stdio 由 MCP 客户端启动，不需要启动 PageHub 或启用 HTTP 服务。</p>
     <label>当前数据目录<input id="mcp-data-dir" readonly></label>
     <div><button type="submit">保存设置</button></div>
     <div id="mcp-success" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>设置已保存</strong></div></div><p id="mcp-message" class="backup-error" role="alert" hidden></p>
     <section class="mcp-transport" aria-labelledby="mcp-http-heading">
       <h3 id="mcp-http-heading">HTTP 连接</h3>
-      <p class="hint">适合支持 Streamable HTTP 的 MCP 客户端。启用并保存服务后，将下方地址填入客户端的 MCP 地址字段；使用时需保持CatchLinger运行。服务仅限本机访问，无需密钥。</p>
+      <p class="hint">适合支持 Streamable HTTP 的 MCP 客户端。启用并保存服务后，将下方地址填入客户端的 MCP 地址字段；使用时需保持 PageHub 运行。服务仅限本机访问，无需密钥。</p>
       <label>连接地址<input id="mcp-url" readonly></label>
     </section>
     <section class="mcp-transport" aria-labelledby="mcp-stdio-heading">
       <h3 id="mcp-stdio-heading">stdio 连接</h3>
-      <p class="hint">适合通过 command 启动 MCP 程序的客户端。将下方配置复制到客户端配置文件，客户端会按需启动 cl-mcp.exe，直接访问CatchLinger的本地数据。</p>
+      <p class="hint">适合通过 command 启动 MCP 程序的客户端。将下方配置复制到客户端配置文件，客户端会按需启动 pagehub-mcp.exe，直接访问 PageHub 的本地数据。</p>
       <label>客户端配置<textarea id="mcp-stdio-config" rows="6" readonly spellcheck="false"></textarea></label>
-      <p class="hint">使用 stdio 时无需运行CatchLinger主程序，也无需启用 HTTP 服务。配置中的数据目录与当前应用一致；应用更新或数据目录变更后请重新复制配置。</p>
+      <p class="hint">使用 stdio 时无需运行 PageHub 主程序，也无需启用 HTTP 服务。配置中的数据目录与当前应用一致；应用更新或数据目录变更后请重新复制配置。</p>
       <label>stdio 日志文件<input id="mcp-log-path" readonly></label>
       <p class="hint">记录进程启动、工具调用和结果；网址仅记录到路径，不记录查询参数、API Key 或文章内容。若客户端未启动程序，日志中不会有该次调用。</p>
     </section>

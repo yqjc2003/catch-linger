@@ -65,7 +65,7 @@ fn main() {
     }
     archive.write_all(&0u16.to_le_bytes()).unwrap();
     fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("catchlinger-extension.zip"),
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("pagehub-extension.zip"),
         archive,
     )
     .expect("write extension archive");

@@ -1,4 +1,4 @@
-name: Release CatchLinger Browser Extension
+name: Release PageHub Browser Extension
 
 on:
   push:
@@ -17,7 +17,7 @@ jobs:
       - name: Package browser extension
         shell: pwsh
         run: |
-          $archive = Join-Path $env:GITHUB_WORKSPACE 'catchlinger-extension.zip'
+          $archive = Join-Path $env:GITHUB_WORKSPACE 'pagehub-extension.zip'
           $files = @('manifest.json', 'background.js', 'capture-page.js', 'prepare-page.js', 'icon16.png', 'icon48.png', 'icon128.png') | ForEach-Object { Join-Path 'extension' $_ }
           Compress-Archive -Path $files -DestinationPath $archive -Force
 
@@ -26,4 +26,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME 'catchlinger-extension.zip' --title "CatchLinger Browser Extension $env:GITHUB_REF_NAME" --generate-notes
+          gh release create $env:GITHUB_REF_NAME 'pagehub-extension.zip' --title "PageHub Browser Extension $env:GITHUB_REF_NAME" --generate-notes

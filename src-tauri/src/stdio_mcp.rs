@@ -9,7 +9,7 @@ static LOG_LOCK: Mutex<()> = Mutex::new(());
 fn init_log(app: &tauri::AppHandle) -> Result<(), String> {
     let dir = crate::data_dir(app)?.join("logs");
     std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 MCP 日志目录：{e}"))?;
-    let path = dir.join("cl-mcp.log");
+    let path = dir.join("pagehub-mcp.log");
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -53,13 +53,20 @@ pub fn is_stdio_executable() -> bool {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_lowercase()))
-        .is_some_and(|name| name == "cl-mcp.exe" || name == "cl-mcp")
+        .is_some_and(|name| name == "pagehub-mcp.exe" || name == "pagehub-mcp")
 }
 
 // The stdio server uses the same executable with a dedicated name, so installed
 // builds need no separate runtime or packaging step.
 pub fn install_bridge(app: &tauri::AppHandle) -> Result<String, String> {
     let source = std::env::current_exe().map_err(|e| format!("无法定位应用程序：{e}"))?;
+    #[cfg(windows)]
+    {
+        let bundled = source.with_file_name("pagehub-mcp.exe");
+        if bundled.is_file() && source.with_file_name("uninstall.exe").is_file() {
+            return Ok(bundled.to_string_lossy().into_owned());
+        }
+    }
     let metadata = source.metadata().map_err(|e| e.to_string())?;
     let modified = metadata
         .modified()
@@ -72,9 +79,9 @@ pub fn install_bridge(app: &tauri::AppHandle) -> Result<String, String> {
         .join(format!("{modified}-{}", metadata.len()));
     std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建 MCP 目录：{e}"))?;
     let target = dir.join(if cfg!(windows) {
-        "cl-mcp.exe"
+        "pagehub-mcp.exe"
     } else {
-        "cl-mcp"
+        "pagehub-mcp"
     });
     if !target.is_file() {
         let temporary = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
