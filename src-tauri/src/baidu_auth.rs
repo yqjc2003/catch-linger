@@ -67,35 +67,41 @@ pub(crate) fn baidu_cancel_authorization() { if let Ok(mut guard) = SESSION.lock
 
 #[tauri::command]
 pub(crate) fn baidu_session_status(app: tauri::AppHandle) -> Result<bool, String> {
-    let path = crate::data_dir(&app)?.join("baidu-session.json");
-    let bytes = match std::fs::read(path) { Ok(bytes) => bytes, Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false), Err(e) => return Err(format!("无法读取授权：{e}")) };
-    let saved: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "保存的百度授权无效，请重新授权")?;
-    let token = saved.get("token").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).ok_or("保存的百度授权无效")?;
-    let expires = saved.get("expires_at").and_then(|v| v.as_i64()).ok_or("保存的百度授权无效")?;
-    if expires <= chrono::Utc::now().timestamp() + 60 { return Ok(false); }
-    *SESSION.lock().map_err(|_| "无法恢复授权状态")? = Some(Session { state: String::new(), access_token: Some(token.to_string()) });
+    let Some(token) = saved_token(&crate::data_dir(&app)?)? else { return Ok(false); };
+    *SESSION.lock().map_err(|_| "无法恢复授权状态")? = Some(Session { state: String::new(), access_token: Some(token) });
     Ok(true)
+}
+
+fn saved_token(dir: &std::path::Path) -> Result<Option<String>, String> {
+    let path = dir.join("baidu-session.json");
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("无法读取授权：{e}")),
+    };
+    let saved: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| "保存的百度授权无效，请重新授权")?;
+    let token = saved
+        .get("token")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or("保存的百度授权无效")?;
+    let expires = saved
+        .get("expires_at")
+        .and_then(|v| v.as_i64())
+        .ok_or("保存的百度授权无效")?;
+    Ok((expires > chrono::Utc::now().timestamp() + 60).then(|| token.to_string()))
 }
 
 // 百度要求使用分片 MD5。采用本地系统提供的哈希实现，避免为上传引入服务端。
 #[cfg(windows)]
 fn md5_hex(bytes: &[u8]) -> Result<String, String> {
-    use std::io::Write;
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-    // The child process receives only bytes on stdin; no paths or credentials enter the command line.
-    let mut child = Command::new("powershell.exe")
-        .creation_flags(0x08000000) // CREATE_NO_WINDOW
-        .args(["-NoProfile", "-NonInteractive", "-Command", "$h=[Security.Cryptography.MD5]::Create(); $s=[Console]::OpenStandardInput(); try { [BitConverter]::ToString($h.ComputeHash($s)).Replace('-','').ToLowerInvariant() } finally { $h.Dispose(); $s.Dispose() }"])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|_| "无法计算文件校验值")?;
-    let write_result = child.stdin.take().ok_or("无法计算文件校验值")?.write_all(bytes);
-    let output = child.wait_with_output().map_err(|_| "无法计算文件校验值")?;
-    write_result.map_err(|_| "无法计算文件校验值")?;
-    if !output.status.success() { return Err("无法计算文件校验值".into()); }
-    let digest = String::from_utf8(output.stdout).map_err(|_| "校验值无效")?.trim().to_string();
-    if digest.len() != 32 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) { return Err("校验值无效".into()); }
-    Ok(digest)
+    use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_MD5_ALG_HANDLE};
+    let mut digest = [0u8; 16];
+    // The algorithm pseudo-handle is owned by Windows. The slices live through this call.
+    unsafe { BCryptHash(BCRYPT_MD5_ALG_HANDLE, None, bytes, &mut digest) }.ok()
+        .map_err(|e| format!("无法计算分片 MD5：{e}"))?;
+    Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 #[cfg(not(windows))]
 fn md5_hex(_: &[u8]) -> Result<String, String> { Err("当前平台暂不支持上传".into()) }
@@ -176,7 +182,9 @@ async fn upload_bytes(app: Option<&tauri::AppHandle>, client: &reqwest::Client, 
         if is_database { report_optional(app, "正在上传数据库", Some((((completed + 1) * 100) / needed.len()) as u8)); }
     }
     if is_database { report_optional(app, "正在完成云端文件", None); }
-    if find_cloud_file_at(client, token, remote, file_api).await?.as_ref() != expected { return Err("上传期间云端文件发生变化，请重试".into()); }
+    // An immutable image path has already been checked in the paginated inventory.
+    // Creation uses rtype=0 and checks the returned path before the snapshot is published.
+    if !remote.starts_with("/apps/CatchLinger/assets/") && find_cloud_file_at(client, token, remote, file_api).await?.as_ref() != expected { return Err("上传期间云端文件发生变化，请重试".into()); }
     let created = api_json(client.post(file_api)
         .query(&[("method", "create"), ("access_token", token)])
         .form(&[("path", remote), ("size", size.as_str()), ("isdir", "0"), ("rtype", "0"), ("uploadid", upload_id), ("block_list", blocks.as_str())])
@@ -185,7 +193,6 @@ async fn upload_bytes(app: Option<&tauri::AppHandle>, client: &reqwest::Client, 
     created.get("fs_id").and_then(|v| v.as_u64()).ok_or("百度未返回已上传文件编号".into())
 }
 
-static SYNC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const CLOUD_PATH: &str = "/apps/CatchLinger/catchlinger.db";
 const CLOCK_PATH: &str = "/apps/CatchLinger/catchlinger.sync.json";
 const FILE_API: &str = "https://pan.baidu.com/rest/2.0/xpan/file";
@@ -198,7 +205,7 @@ fn parse_remote_clock(bytes: &[u8], file: &CloudFile) -> Result<i64, String> {
     let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "云端时间文件无效")?;
     // Renaming a file may change its server timestamp without changing its
     // identity or contents; bind the clock to ID, size, and available MD5.
-    if value.get("version").and_then(|v| v.as_u64()) != Some(1) || value.get("database_fs_id").and_then(|v| v.as_u64()) != Some(file.fs_id) || value.get("database_size").and_then(|v| v.as_u64()) != Some(file.size) || value.get("database_server_md5").and_then(|v| v.as_str()) != file.md5.as_deref() { return Err("云端时间文件与数据库不匹配，已停止同步".into()); }
+    if !matches!(value.get("version").and_then(|v| v.as_u64()),Some(1 | 2)) || value.get("database_fs_id").and_then(|v| v.as_u64()) != Some(file.fs_id) || value.get("database_size").and_then(|v| v.as_u64()) != Some(file.size) || value.get("database_server_md5").and_then(|v| v.as_str()) != file.md5.as_deref() { return Err("云端时间文件与数据库不匹配，已停止同步".into()); }
     let time = value.get("updated_ms").and_then(|v| v.as_i64()).ok_or("云端时间文件缺少更新时间")?;
     if time < 0 { return Err("云端更新时间无效".into()); }
     Ok(time)
@@ -213,7 +220,7 @@ async fn find_cloud_file_at(client: &reqwest::Client, token: &str, path: &str, e
     loop {
         let offset = start.to_string();
         let response = client.get(endpoint)
-            .query(&[("method", "list"), ("access_token", token), ("dir", "/apps/CatchLinger"), ("start", offset.as_str()), ("limit", "1000")])
+            .query(&[("method", "list"), ("access_token", token), ("dir", path.rsplit_once('/').ok_or("网盘路径无效")?.0), ("start", offset.as_str()), ("limit", "1000")])
             .send().await.map_err(|_| "无法读取网盘目录")?;
         let status = response.status();
         let value: serde_json::Value = response.json().await.map_err(|_| "网盘目录响应无效")?;
@@ -366,7 +373,7 @@ async fn publish_cloud_snapshot_at(
             rename_cloud_file_at(client, token, CLOUD_PATH, path, file, file_api).await?;
         }
         let published = rename_cloud_file_at(client, token, &pending_db, CLOUD_PATH, &staged, file_api).await?;
-        let clock = serde_json::json!({"version": 1, "database_fs_id": published.fs_id, "database_size": published.size, "database_server_mtime": published.server_mtime, "database_server_md5": published.md5, "updated_ms": updated_ms}).to_string();
+        let clock = serde_json::json!({"version": 2, "database_fs_id": published.fs_id, "database_size": published.size, "database_server_mtime": published.server_mtime, "database_server_md5": published.md5, "updated_ms": updated_ms}).to_string();
         report_optional(app, "正在更新云端时间文件", None);
         let clock_id = upload_bytes(app, client, token, &pending_clock, clock.as_bytes(), None, file_api, upload_api).await?;
         pending_clock_id = Some(clock_id);
@@ -431,16 +438,112 @@ pub(crate) fn snapshot_time(path: &std::path::Path) -> Result<i64, String> {
     let db = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| "同步数据库无法打开")?;
     let ok: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(|_| "同步数据库校验失败")?;
     if ok != "ok" { return Err("同步数据库已损坏".into()); }
-    for table in ["items", "settings", "reader_notes", "custom_tags", "item_images", "sync_clock"] {
+    let images = if crate::image_store::legacy(&db)? { "item_images" } else { "image_refs" };
+    for table in ["items", "settings", "reader_notes", "custom_tags", images, "sync_clock"] {
         let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)", [table], |r| r.get(0)).map_err(|_| "同步数据库结构无效")?;
         if !exists { return Err(format!("同步数据库缺少数据表：{table}")); }
     }
     db.query_row("SELECT updated_ms FROM sync_clock WHERE id=1", [], |r| r.get(0)).map_err(|_| "同步数据库缺少更新时间".into())
 }
 
+const IMAGE_DIR: &str = "/apps/CatchLinger/assets";
+
+pub(crate) async fn fetch_image(
+    dir: &std::path::Path,
+    image: &crate::image_store::ImageRef,
+) -> Result<Vec<u8>, String> {
+    let token = saved_token(dir)?.ok_or("请先连接百度网盘")?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let remote = find_cloud_file(&client, &token, &format!("{IMAGE_DIR}/{}", image.hash))
+        .await?
+        .ok_or("云端没有此图片")?;
+    if remote.size != image.size as u64 {
+        return Err("图片大小不匹配".into());
+    }
+    download_cloud(&client, &token, &remote, None).await
+}
+
+async fn upload_images(
+    app: Option<&tauri::AppHandle>,
+    dir: &std::path::Path,
+    client: &reqwest::Client,
+    token: &str,
+    snapshot: &std::path::Path,
+    file_api: &str,
+    upload_api: &str,
+) -> Result<(), String> {
+    let images = crate::image_store::snapshot_refs(snapshot)?;
+    if images.is_empty() {
+        return Ok(());
+    }
+    let res = client
+        .post(file_api)
+        .query(&[("method", "create"), ("access_token", token)])
+        .form(&[("path", IMAGE_DIR), ("isdir", "1"), ("rtype", "0")])
+        .send()
+        .await
+        .map_err(|_| "创建网盘图片目录失败")?;
+    let status = res.status();
+    let value: serde_json::Value = res.json().await.map_err(|_| "网盘目录响应无效")?;
+    if !status.is_success() || !matches!(value["errno"].as_i64(), Some(0 | -8)) {
+        return Err(format!("无法创建网盘图片目录，错误码 {}", value["errno"]));
+    }
+    let count = images.len();
+    let mut existing = std::collections::HashMap::new();
+    let mut start = 0;
+    loop {
+        let page = api_json(
+            client
+                .get(file_api)
+                .query(&[
+                    ("method", "list"),
+                    ("access_token", token),
+                    ("dir", IMAGE_DIR),
+                    ("limit", "1000"),
+                    ("start", &start.to_string()),
+                ])
+                .send()
+                .await
+                .map_err(|_| "读取网盘图片目录失败")?,
+        )
+        .await?;
+        let list = page["list"].as_array().ok_or("网盘目录响应无效")?;
+        for item in list {
+            if item["isdir"].as_i64() == Some(0) {
+                if let (Some(path), Some(size)) = (item["path"].as_str(), item["size"].as_u64()) {
+                    existing.insert(path.to_string(), size);
+                }
+            }
+        }
+        if list.len() < 1000 {
+            break;
+        }
+        start += list.len();
+    }
+    for (index, image) in images.into_iter().enumerate() {
+        let path = format!("{IMAGE_DIR}/{}", image.hash);
+        if let Some(size) = existing.get(&path) {
+            if *size != image.size as u64 {
+                return Err(format!("网盘图片大小不匹配：{}", image.hash));
+            }
+            continue;
+        }
+        report_optional(app, "正在上传缺少的图片", Some((100 * index / count) as u8));
+        let bytes = image.bytes(dir).await?;
+        upload_bytes(
+            None, client, token, &path, &bytes, None, file_api, upload_api,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: std::collections::HashMap<String, String>, mode: String) -> Result<String, String> {
-    let _sync = SYNC_LOCK.lock().await;
+    let _sync = crate::CLOUD_SYNC_LOCK.lock().await;
     report_progress(&app, "正在比较本地和云端备份", None);
     let token = { let guard = SESSION.lock().map_err(|_| "无法读取授权状态")?; guard.as_ref().and_then(|s| s.access_token.clone()).ok_or("请先完成百度网盘授权")? };
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)).build().map_err(|_| "无法启动网络连接")?;
@@ -454,12 +557,15 @@ pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: 
     let result = async {
         let observer = crate::database(&app)?;
         let version = crate::database_version(&observer).map_err(|e| e.to_string())?;
+        let mut legacy_remote = false;
         let remote_time = match (&remote, &remote_clock) {
             (None, None) => None,
             (Some(file), Some(clock)) => {
                 if clock.size > 65536 { return Err("云端时间文件过大".into()); }
                 let bytes = download_cloud(&download_client, &token, clock, None).await?;
-                Some(parse_remote_clock(&bytes, file)?)
+                let time = parse_remote_clock(&bytes, file)?;
+                legacy_remote = serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|e| e.to_string())?["version"].as_u64() == Some(1);
+                Some(time)
             },
             _ => return Err("云端数据库和时间文件不完整，已停止同步".into()),
         };
@@ -467,6 +573,7 @@ pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: 
         let decision = crate::sync_decision::decide(local_time, remote_time, remote.is_some()).map_err(str::to_string)?;
         if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
         if find_cloud_file(&client, &token, CLOUD_PATH).await? != remote || find_cloud_file(&client, &token, CLOCK_PATH).await? != remote_clock { return Err("同步期间云端数据发生变化，请重试".into()); }
+        let decision = crate::sync_decision::upgrade_snapshot(decision, legacy_remote, &mode);
         match crate::sync_decision::allow_mode(decision, &mode).map_err(str::to_string)? {
             None => Ok("当前同步方向不允许覆盖较旧的一端，已跳过".into()),
             Some(crate::sync_decision::SyncDecision::Unchanged) => Ok("本地与云端已是最新".to_string()),
@@ -475,6 +582,9 @@ pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: 
                 observer.execute("VACUUM INTO ?1", [local.to_string_lossy().as_ref()]).map_err(|e| format!("创建本地快照失败：{e}"))?;
                 if snapshot_time(&local)? != local_time || crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
                 if find_cloud_file(&client, &token, CLOUD_PATH).await? != remote || find_cloud_file(&client, &token, CLOCK_PATH).await? != remote_clock { return Err("同步期间云端数据发生变化，请重试".into()); }
+                crate::save_sync_backup(&app, &local_storage, Some(&local))?;
+                upload_images(Some(&app),&dir,&client,&token,&local,FILE_API,UPLOAD_API).await?;
+                if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("上传图片期间本地数据发生变化，请重试".into()); }
                 let bytes = std::fs::read(&local).map_err(|_| "读取本地快照失败")?;
                 publish_cloud_snapshot(&app, &client, &token, &bytes, local_time, remote_time, remote.as_ref(), remote_clock.as_ref()).await?;
                 Ok("本地数据较新，已同步到百度网盘".into())
@@ -486,17 +596,16 @@ pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: 
                 std::fs::write(&temp, bytes).map_err(|_| "无法保存云端临时数据库")?;
                 if Some(snapshot_time(&temp)?) != remote_time { return Err("云端数据库与更新时间不匹配，已停止同步".into()); }
                 if find_cloud_file(&client, &token, CLOUD_PATH).await? != remote || find_cloud_file(&client, &token, CLOCK_PATH).await? != remote_clock { return Err("同步期间云端数据发生变化，请重试".into()); }
-                let backup_dir = dir.join("backups");
-                std::fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
-                let safety = backup_dir.join(crate::backup_filename()?);
                 report_progress(&app, "正在备份并还原本地数据库", None);
-                crate::write_backup(&app, &safety, &local_storage, true)?;
+                crate::save_sync_backup(&app, &local_storage, None)?;
                 if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
-                let staged = rusqlite::Connection::open_with_flags(&temp, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| "无法打开云端数据库")?;
+                let staged = crate::image_store::prepare_restore(&temp,&dir)?;
+                if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
                 let mut target = crate::database(&app)?;
                 let backup = rusqlite::backup::Backup::new(&staged, &mut target).map_err(|e| format!("无法恢复云端数据库：{e}"))?;
                 backup.run_to_completion(128, std::time::Duration::from_millis(50), None).map_err(|e| format!("恢复云端数据库失败：{e}"))?;
                 drop(backup);
+                let _ = std::fs::write(dir.join("image-provider"), "baidu");
                 let _ = app.emit("collection-changed", ());
                 Ok("云端数据较新，已恢复到本地；还原前数据已备份".into())
             }
@@ -541,6 +650,10 @@ mod cloud_publication_tests {
                 let upload_id = format!("upload-{}", cloud.next_id);
                 cloud.uploads.insert(upload_id.clone(), Vec::new());
                 Json(serde_json::json!({"errno": 0, "uploadid": upload_id, "block_list": [0]}))
+            }
+            Some("create") if form.get("isdir").map(String::as_str) == Some("1") => {
+                assert_eq!(form["path"],IMAGE_DIR);
+                Json(serde_json::json!({"errno":0,"path":IMAGE_DIR}))
             }
             Some("create") => {
                 assert_eq!(form.get("rtype").map(String::as_str), Some("0"));
@@ -609,6 +722,33 @@ mod cloud_publication_tests {
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap(); });
         (format!("http://{addr}/file"), format!("http://{addr}/upload"), server)
+    }
+
+    #[test]
+    fn uploads_missing_images_and_reuses_the_provider_inventory() {
+        tauri::async_runtime::block_on(async {
+            let state = Arc::new(Mutex::new(FakeCloud::default()));
+            let (file_api,upload_api,server) = fake_server(state.clone()).await;
+            let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let bytes = b"GIF89a";
+            let image = crate::image_store::save(&dir,"first.gif".into(),"image/gif".into(),bytes).unwrap();
+            let path = dir.join("articles.db");
+            let db = rusqlite::Connection::open(&path).unwrap();
+            crate::initialize_database(&db).unwrap();
+            crate::image_store::insert(&db,1,&image).unwrap();
+            crate::image_store::insert(&db,2,&image).unwrap();
+            drop(db);
+            let client = reqwest::Client::new();
+            upload_images(None,&dir,&client,"test",&path,&file_api,&upload_api).await.unwrap();
+            let id = state.lock().unwrap().next_id;
+            upload_images(None,&dir,&client,"test",&path,&file_api,&upload_api).await.unwrap();
+            let remote = state.lock().unwrap();
+            assert_eq!(remote.next_id,id);
+            assert_eq!(remote.files.len(),1);
+            assert_eq!(remote.files[&format!("{IMAGE_DIR}/{}",image.hash)].bytes,bytes);
+            server.abort();
+            std::fs::remove_dir_all(dir).unwrap();
+        });
     }
 
     #[test]

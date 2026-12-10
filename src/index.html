@@ -54,13 +54,15 @@
         </details>
       </div>
     </div>
-    <label class="search-label"><span class="sr-only">搜索标题、标签和正文</span><input id="search" type="search" placeholder="搜索标题、标签和正文"></label>
-    <div class="library-notice">
-      <span class="library-notice-icon" aria-hidden="true">!</span>
-      <p id="library-message" role="status" aria-live="polite"></p>
-      <button id="library-notice-dismiss" type="button" aria-label="关闭提示" title="关闭提示">×</button>
+    <label class="search-label"><span class="sr-only">搜索收藏</span><svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg><input id="search" type="search" placeholder="搜索收藏"></label>
+    <div id="library-scroll" class="library-scroll">
+      <div class="library-notice">
+        <span class="library-notice-icon" aria-hidden="true">!</span>
+        <p id="library-message" role="status" aria-live="polite"></p>
+        <button id="library-notice-dismiss" type="button" aria-label="关闭提示" title="关闭提示">×</button>
+      </div>
+      <div id="items"></div>
     </div>
-    <div id="items"></div>
   </main>
   <div class="column-resizer column-resizer-library" role="separator" aria-label="调整列表和阅读区宽度" aria-orientation="vertical" aria-controls="reader" tabindex="0" title="拖动调整列表和阅读区宽度"></div>
   <main id="reader" aria-label="阅读区">
@@ -184,9 +186,9 @@
       <label class="backup-provider"><input type="radio" name="backup-provider" value="webdav"><span class="provider-icon provider-webdav" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 6h20v7H6zm0 9h20v7H6zm0 9h20v4H6z"/><circle cx="23" cy="9.5" r="1" fill="#fff"/><circle cx="23" cy="18.5" r="1" fill="#fff"/></svg></span><span class="provider-copy"><strong>WebDAV</strong><small id="webdav-provider-state">配置后自动同步</small></span><span class="provider-badge" id="webdav-provider-badge">未连接</span></label>
       <label class="backup-provider"><input type="radio" name="backup-provider" value="manual" checked><span class="provider-icon provider-manual" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 7h22v17H5zM10 11h12M10 16h12M10 21h7"/></svg></span><span class="provider-copy"><strong>本地备份</strong><small>手动导出或还原备份文件</small></span><span class="provider-badge provider-badge-neutral">本地备份</span></label>
     </fieldset>
-    <form id="backup-form" class="backup-actions"><div class="backup-action-heading"><div><strong>手工备份</strong><p class="hint">将备份保存到本机，或选择备份文件还原。</p></div></div><label class="mcp-switch backup-agent"><input id="backup-agent" type="checkbox">导出时包含 Agent 配置</label><p class="hint backup-agent-hint">包括 AI 模型、API 密钥和本地 MCP 设置。</p><div class="backup-buttons"><button id="submit-backup" class="backup-primary" type="submit">导出备份</button><button id="restore-backup" class="backup-secondary" type="button">从备份还原</button></div><div id="backup-result" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>备份导出成功</strong><span class="backup-result-label">保存位置</span><span id="backup-path" class="backup-result-path"></span></div></div><p id="backup-message" class="backup-error" role="alert" hidden></p></form>
+    <form id="backup-form" class="backup-actions"><div class="backup-action-heading"><div><strong>手工备份</strong><p class="hint">导出包含正文和全部文章图片的备份。缺少的图片会先从已配置的云盘下载。</p></div></div><label class="mcp-switch backup-agent"><input id="backup-agent" type="checkbox">导出时包含 Agent 配置</label><p class="hint backup-agent-hint">包括 AI 模型、API 密钥和本地 MCP 设置。</p><div class="backup-buttons"><button id="submit-backup" class="backup-primary" type="submit">导出备份</button><button id="restore-backup" class="backup-secondary" type="button">从备份还原</button></div><div id="backup-result" class="backup-result" role="status" aria-live="polite" hidden><span class="backup-result-icon" aria-hidden="true">✓</span><div class="backup-result-content"><strong>备份导出成功</strong><span class="backup-result-label">保存位置</span><span id="backup-path" class="backup-result-path"></span></div></div><p id="backup-message" class="backup-error" role="alert" hidden></p></form>
     <form id="webdav-form" class="backup-actions" hidden>
-      <div class="backup-action-heading"><div><strong>WebDAV 同步</strong><p class="hint">填写已有的 WebDAV 目录地址，启动时和之后每小时同步。只读和只写不会用较旧的数据覆盖较新数据；服务器须支持强 ETag 和条件写入。</p></div></div>
+      <div class="backup-action-heading"><div><strong>WebDAV 同步</strong><p class="hint">填写已有的 WebDAV 目录地址，启动时和之后每小时同步。缺少的图片单独上传，还原后阅读时按需加载。服务器须支持强 ETag 和条件写入。</p></div></div>
       <label class="mcp-switch"><input id="webdav-enabled" type="checkbox">启用 WebDAV 自动备份</label>
       <label>同步方式<select id="webdav-mode"><option value="push">只写：推送到 WebDAV</option><option value="pull">只读：从 WebDAV 获取</option><option value="bidirectional">读写：双向同步</option></select></label>
       <label>服务器目录地址<input id="webdav-url" type="url" placeholder="https://example.com/dav/" required></label>
@@ -198,7 +200,7 @@
       <div class="backup-buttons"><button class="backup-primary" type="submit">测试并保存</button><button id="webdav-sync" class="backup-secondary" type="button" disabled>立即同步</button></div>
       <p id="webdav-status" class="backup-cloud-status" role="status" aria-live="polite"></p>
     </form>
-    <form id="cloud-auth-form" class="backup-actions" hidden><div class="backup-action-heading"><div><strong>百度网盘同步</strong><p class="hint">启动时自动比较数据，之后每小时同步一次。</p></div></div><label class="mcp-switch"><input id="baidu-enabled" type="checkbox">启用百度网盘自动同步</label><label>同步方式<select id="baidu-mode"><option value="bidirectional">读写：双向同步</option><option value="pull">只读：从百度网盘获取</option><option value="push">只写：推送到百度网盘</option></select></label><p class="hint">同步采用较新快照；只读和只写不会用较旧的数据覆盖较新数据。</p><div class="backup-buttons"><button id="cloud-authorize" class="backup-primary" type="submit">连接百度网盘</button><button id="cloud-upload" class="backup-secondary" type="button" disabled>立即同步</button></div><div id="cloud-auth-step" hidden><details class="backup-help"><summary>授权窗口无法使用？</summary><p class="hint">可在系统浏览器完成授权，然后粘贴结果地址。</p><button id="cloud-auth-external" class="backup-secondary" type="button">使用系统浏览器</button><label>授权结果地址<input id="cloud-callback" type="password" autocomplete="off"></label><button id="cloud-auth-finish" class="backup-secondary" type="button">完成授权</button></details></div><div id="cloud-progress-container" class="cloud-progress" hidden><progress id="cloud-progress" max="100" aria-label="百度网盘同步进度"></progress><span id="cloud-progress-percent" aria-hidden="true"></span></div><p id="cloud-auth-status" class="backup-cloud-status" role="status" aria-live="polite"></p></form>
+    <form id="cloud-auth-form" class="backup-actions" hidden><div class="backup-action-heading"><div><strong>百度网盘同步</strong><p class="hint">启动时和之后每小时同步。先上传缺少的图片，再发布正文；还原后阅读时按需加载图片。</p></div></div><label class="mcp-switch"><input id="baidu-enabled" type="checkbox">启用百度网盘自动同步</label><label>同步方式<select id="baidu-mode"><option value="bidirectional">读写：双向同步</option><option value="pull">只读：从百度网盘获取</option><option value="push">只写：推送到百度网盘</option></select></label><p class="hint">同步采用较新快照；只读和只写不会用较旧的数据覆盖较新数据。</p><div class="backup-buttons"><button id="cloud-authorize" class="backup-primary" type="submit">连接百度网盘</button><button id="cloud-upload" class="backup-secondary" type="button" disabled>立即同步</button></div><div id="cloud-auth-step" hidden><details class="backup-help"><summary>授权窗口无法使用？</summary><p class="hint">可在系统浏览器完成授权，然后粘贴结果地址。</p><button id="cloud-auth-external" class="backup-secondary" type="button">使用系统浏览器</button><label>授权结果地址<input id="cloud-callback" type="password" autocomplete="off"></label><button id="cloud-auth-finish" class="backup-secondary" type="button">完成授权</button></details></div><div id="cloud-progress-container" class="cloud-progress" hidden><progress id="cloud-progress" max="100" aria-label="百度网盘同步进度"></progress><span id="cloud-progress-percent" aria-hidden="true"></span></div><p id="cloud-auth-status" class="backup-cloud-status" role="status" aria-live="polite"></p></form>
   </div>
 </dialog>
 <dialog id="extension-dialog" aria-labelledby="extension-heading">

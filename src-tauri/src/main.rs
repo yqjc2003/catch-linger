@@ -4,6 +4,7 @@ mod analysis;
 mod ai_diagnostics;
 mod ai_context;
 mod assets;
+mod image_store;
 mod baidu_auth;
 mod webdav;
 mod browser_capture;
@@ -26,6 +27,7 @@ use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 use url::Url;
 
+const USER_AGENT: &str = concat!("CatchLinger/", env!("CARGO_PKG_VERSION"));
 static DATABASE_INIT: Mutex<()> = Mutex::new(());
 static SECRET_FILE: Mutex<()> = Mutex::new(());
 #[cfg(target_os = "windows")]
@@ -156,6 +158,7 @@ fn database(app: &tauri::AppHandle) -> Result<Connection, String> {
         .map_err(|e| e.to_string())?;
     let had_sync_clock: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_clock')", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     initialize_database(&conn)?;
+    image_store::migrate(&conn, &dir)?;
     if !had_sync_clock && prior_modified > 0 {
         conn.execute("UPDATE sync_clock SET updated_ms=?1 WHERE id=1 AND EXISTS(SELECT 1 FROM items)", [prior_modified]).map_err(|e| e.to_string())?;
     }
@@ -210,13 +213,10 @@ fn initialize_database(conn: &Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS custom_tags (
             name TEXT PRIMARY KEY COLLATE NOCASE
         );
-        CREATE TABLE IF NOT EXISTS item_images (
-            item_id INTEGER NOT NULL, source TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
-            PRIMARY KEY(item_id, source)
-        );
         CREATE INDEX IF NOT EXISTS reader_notes_item_id_idx ON reader_notes(item_id);",
     )
     .map_err(|e| e.to_string())?;
+    conn.execute_batch(image_store::SCHEMA).map_err(|e| e.to_string())?;
     let note_columns = conn
         .prepare("PRAGMA table_info(reader_notes)")
         .map_err(|e| e.to_string())?
@@ -333,7 +333,7 @@ fn initialize_database(conn: &Connection) -> Result<(), String> {
 
 fn initialize_sync_clock(conn: &Connection) -> Result<(), String> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS sync_clock (id INTEGER PRIMARY KEY CHECK(id=1), updated_ms INTEGER NOT NULL); INSERT OR IGNORE INTO sync_clock VALUES (1, 0);").map_err(|e| e.to_string())?;
-    for table in ["items", "reader_notes", "item_images", "custom_tags"] {
+    for table in ["items", "reader_notes", "image_refs", "custom_tags"] {
         for operation in ["INSERT", "UPDATE", "DELETE"] {
             let sql = format!("CREATE TRIGGER IF NOT EXISTS sync_{table}_{operation} AFTER {operation} ON {table} BEGIN UPDATE sync_clock SET updated_ms = max(updated_ms + 1, CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)) WHERE id=1; END;");
             conn.execute_batch(&sql).map_err(|e| e.to_string())?;
@@ -639,7 +639,7 @@ fn list_items(app: tauri::AppHandle, query: Option<String>) -> Result<Vec<Item>,
 fn search_items(conn: &Connection, query_text: &str) -> Result<Vec<Item>, String> {
     let query_text = query_text.trim();
     let mut query = conn
-        .prepare("SELECT id, coalesce(url, ''), title, created_at, summary, tags, liked, archived, (SELECT count(*) FROM reader_notes WHERE item_id = items.id) AS note_count, content_type FROM items WHERE ?1 = '' OR instr(lower(title), lower(?1)) > 0 OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(items.tags) THEN items.tags ELSE '[]' END) WHERE instr(lower(json_each.value), lower(?1)) > 0) OR instr(lower(body), lower(?1)) > 0 ORDER BY id DESC")
+        .prepare("SELECT id, coalesce(url, ''), title, created_at, summary, tags, liked, archived, (SELECT count(*) FROM reader_notes WHERE item_id = items.id) AS note_count, content_type FROM items WHERE ?1 = '' OR instr(lower(title), lower(?1)) > 0 OR instr(lower(coalesce(url, '')), lower(?1)) > 0 OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(items.tags) THEN items.tags ELSE '[]' END) WHERE instr(lower(json_each.value), lower(?1)) > 0) OR instr(lower(body), lower(?1)) > 0 ORDER BY id DESC")
         .map_err(|e| e.to_string())?;
     let rows = query
         .query_map([query_text], |row| {
@@ -1046,14 +1046,12 @@ fn replace_images(
     item_id: i64,
     images: &[(String, String, Vec<u8>)],
 ) -> Result<(), String> {
-    conn.execute("DELETE FROM item_images WHERE item_id = ?1", [item_id])
+    conn.execute("DELETE FROM image_refs WHERE item_id = ?1", [item_id])
         .map_err(|e| e.to_string())?;
     for (source, mime, data) in images {
-        conn.execute(
-            "INSERT INTO item_images (item_id, source, mime, data) VALUES (?1, ?2, ?3, ?4)",
-            params![item_id, source, mime, data],
-        )
-        .map_err(|e| e.to_string())?;
+        let path = conn.path().and_then(|p| std::path::Path::new(p).parent()).ok_or("找不到图片存储目录")?;
+        let image = image_store::save(path, source.clone(), mime.clone(), data)?;
+        image_store::insert(conn, item_id, &image)?;
     }
     Ok(())
 }
@@ -1291,7 +1289,7 @@ struct ReaderItem {
     body: String,
     source_note: String,
     content_type: content_kind::ContentKind,
-    images: Vec<assets::LocalImage>,
+    images: Vec<image_store::ImageRef>,
 }
 
 #[tauri::command]
@@ -1312,21 +1310,7 @@ fn get_reader_item_in_db(conn: &Connection, id: i64) -> Result<ReaderItem, Strin
             },
         )
         .map_err(|_| "找不到这条收藏".to_string())?;
-    let mut stmt = conn
-        .prepare("SELECT source, mime, data FROM item_images WHERE item_id = ?1")
-        .map_err(|e| e.to_string())?;
-    let images = stmt
-        .query_map([id], |row| {
-            let bytes: Vec<u8> = row.get(2)?;
-            Ok(assets::LocalImage {
-                source: row.get(0)?,
-                mime: row.get(1)?,
-                data: STANDARD.encode(bytes),
-            })
-        })
-        .map_err(|e| e.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+    let images = image_store::refs(conn, Some(id))?;
     Ok(ReaderItem {
         id,
         content_type: content_kind::ContentKind::from_stored(&kind, &url),
@@ -1465,26 +1449,28 @@ fn replace_reader_source_in_db(
         source.body.clear();
         source.images.clear();
     }
-    if source.body.trim().is_empty() && (!link_only || (source.incomplete && summary.is_none())) {
-        if let Some(summary) = summary
-            .map(str::trim)
-            .filter(|value| source.incomplete && !value.is_empty())
-        {
+    if !link_only && source.incomplete
+        && (source.body.trim().is_empty() || !existing.body.trim().is_empty())
+    {
+        let mut warning = source.warning.unwrap_or_default();
+        if !existing.body.trim().is_empty() {
+            warning = format!("本次获取的内容不完整，已保留原有正文和图片。{warning}");
+        } else if warning.is_empty() {
+            warning = "没有可读取的原始内容，请打开原网页。".into();
+        }
+        if let Some(summary) = summary {
             conn.execute(
-                "UPDATE items SET summary = ?1, source_note = ?2 WHERE id = ?3 AND url = ?4 AND body = ?5 AND summary = ?6 AND content_type IN ('', ?7)",
-                params![summary, source.warning.unwrap_or_default(), existing.id, existing.url, existing.body, existing.summary, existing.content_type.as_str()],
+                "UPDATE items SET summary = ?1, source_note = ?2 WHERE id = ?3 AND url = ?4 AND body = ?5 AND summary = ?6 AND (content_type IN ('', ?7) OR (content_type = 'repo' AND ?7 = 'github_repo'))",
+                params![summary, warning, existing.id, existing.url, existing.body, existing.summary, existing.content_type.as_str()],
             ).map_err(|e| e.to_string())?;
             return get_reader_item_in_db(conn, existing.id);
         }
+        return Err(warning);
+    }
+    if source.body.trim().is_empty() && (!link_only || (source.incomplete && summary.is_none())) {
         return Err(source
             .warning
             .unwrap_or_else(|| "没有可读取的原始内容，请打开原网页。".into()));
-    }
-    if !link_only && source.incomplete && !existing.body.trim().is_empty() {
-        return Err(format!(
-            "新内容不完整，已保留原有正文和图片：{}",
-            source.warning.unwrap_or_default()
-        ));
     }
     let decoded: Vec<_> = source
         .images
@@ -1533,12 +1519,37 @@ fn open_original(url: String) -> Result<(), String> {
     open::that(parsed.as_str()).map_err(|_| "无法打开原网页".into())
 }
 
+async fn export_images(
+    app: &tauri::AppHandle,
+    item: &ReaderItem,
+) -> Result<Vec<assets::LocalImage>, String> {
+    let mut images = Vec::new();
+    let dir = data_dir(app)?;
+    for image in &item.images {
+        images.push(image.hydrate(&dir).await?);
+    }
+    Ok(images)
+}
+
 #[tauri::command]
-fn render_markdown(body: String, images: Vec<assets::LocalImage>) -> Result<String, String> {
+async fn load_reader_image(app: tauri::AppHandle, id: i64, hash: String) -> Result<String, String> {
+    let image = image_store::refs(&database(&app)?, Some(id))?
+        .into_iter()
+        .find(|image| image.hash == hash)
+        .ok_or("文章没有引用这张图片")?;
+    Ok(format!(
+        "data:{};base64,{}",
+        image.mime,
+        STANDARD.encode(image.bytes(&data_dir(&app)?).await?)
+    ))
+}
+
+#[tauri::command]
+fn render_markdown(body: String, images: Vec<image_store::ImageRef>, url: Option<String>) -> Result<String, String> {
     if body.len() > 2 * 1024 * 1024 {
         return Err("正文过长，无法渲染".into());
     }
-    markdown::render(&body, &images)
+    markdown::render_refs(&markdown::reading_markdown(&body, url.as_deref().unwrap_or("")), &images)
 }
 
 #[tauri::command]
@@ -1547,7 +1558,7 @@ fn delete_item(app: tauri::AppHandle, id: i64) -> Result<(), String> {
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM reader_notes WHERE item_id = ?1", [id])
         .map_err(|e| e.to_string())?;
-    tx.execute("DELETE FROM item_images WHERE item_id = ?1", [id])
+    tx.execute("DELETE FROM image_refs WHERE item_id = ?1", [id])
         .map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM items WHERE id = ?1", [id])
         .map_err(|e| e.to_string())?;
@@ -1555,33 +1566,35 @@ fn delete_item(app: tauri::AppHandle, id: i64) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn create_backup(
-    app: tauri::AppHandle,
-    local_storage: std::collections::HashMap<String, String>,
-) -> Result<String, String> {
-    let dir = data_dir(&app)?;
-    let backup_dir = dir.join("backups");
-    std::fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
-    let target = backup_dir.join(backup_filename()?);
-    write_backup(&app, &target, &local_storage, true)?;
-    let mut backups: Vec<_> = std::fs::read_dir(&backup_dir)
-        .map_err(|e| e.to_string())?
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("catchlinger-")
-                && entry.path().extension().is_some_and(|ext| ext == "sqlite3")
-        })
-        .collect();
-    backups.sort_by_key(|entry| entry.file_name());
-    let excess = backups.len().saturating_sub(30);
-    for entry in backups.into_iter().take(excess) {
-        let _ = std::fs::remove_file(entry.path());
+static CLOUD_SYNC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn save_sync_backup(
+    app: &tauri::AppHandle,
+    local_storage: &std::collections::HashMap<String, String>,
+    upload_snapshot: Option<&std::path::Path>,
+) -> Result<(), String> {
+    let dir = data_dir(app)?.join("backups");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let temporary = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| {
+        if let Some(source) = upload_snapshot {
+            std::fs::copy(source, &temporary).map_err(|e| e.to_string())?;
+        } else {
+            snapshot_database(app, &temporary)?;
+        }
+        add_backup_metadata(app, &temporary, local_storage, true, false)?;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&temporary)
+            .and_then(|file| file.sync_all())
+            .map_err(|e| e.to_string())?;
+        std::fs::rename(&temporary, dir.join("cloud-sync-latest.sqlite3"))
+            .map_err(|e| format!("无法更新同步备份：{e}"))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
     }
-    Ok(target.to_string_lossy().into_owned())
+    result
 }
 
 fn backup_filename() -> Result<String, String> {
@@ -1610,54 +1623,70 @@ fn remove_agent_settings(snapshot: &Connection) -> Result<(), String> {
     snapshot.execute_batch("PRAGMA secure_delete = ON; DELETE FROM settings WHERE key IN ('deepseek_model', 'ai_api_url', 'ai_key_url', 'ai_system_prompt', 'mcp_enabled');").map_err(|e| e.to_string())
 }
 
+fn snapshot_database(app: &tauri::AppHandle, path: &std::path::Path) -> Result<(), String> {
+    database(app)?.execute("VACUUM INTO ?1", [path.to_string_lossy().as_ref()])
+        .map_err(|e| format!("备份数据库失败：{e}"))?;
+    Ok(())
+}
+
+fn add_backup_metadata(
+    app: &tauri::AppHandle,
+    path: &std::path::Path,
+    local_storage: &std::collections::HashMap<String, String>,
+    include_agent: bool,
+    portable: bool,
+) -> Result<(), String> {
+    let dir = data_dir(app)?;
+    let snapshot = Connection::open(path).map_err(|e| e.to_string())?;
+    snapshot
+        .execute_batch(
+            "CREATE TABLE backup_metadata (key TEXT PRIMARY KEY, value BLOB NOT NULL);",
+        )
+        .map_err(|e| e.to_string())?;
+    snapshot
+        .execute(
+            "INSERT INTO backup_metadata VALUES ('format_version', ?1)",
+            [if portable { "2" } else { "3" }],
+        )
+        .map_err(|e| e.to_string())?;
+    snapshot
+        .execute(
+            "INSERT INTO backup_metadata VALUES ('local_storage', ?1)",
+            [serde_json::to_string(&local_storage).map_err(|e| e.to_string())?],
+        )
+        .map_err(|e| e.to_string())?;
+    if portable { image_store::pack(&snapshot, &dir)?; }
+    if !include_agent {
+        remove_agent_settings(&snapshot)?;
+    } else {
+        let _guard = SECRET_FILE.lock().map_err(|_| "无法读取密钥")?;
+        match std::fs::read(dir.join(".env.local")) {
+            Ok(secret) => {
+                snapshot
+                    .execute(
+                        "INSERT INTO backup_metadata VALUES ('env_local', ?1)",
+                        [secret],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("无法读取密钥：{e}")),
+        }
+    }
+    Ok(())
+}
+
 fn write_backup(
     app: &tauri::AppHandle,
     target: &std::path::Path,
     local_storage: &std::collections::HashMap<String, String>,
     include_agent: bool,
+    portable: bool,
 ) -> Result<(), String> {
-    let dir = data_dir(app)?;
     let temporary = target.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let result = (|| -> Result<String, String> {
-        database(app)?
-            .execute("VACUUM INTO ?1", [temporary.to_string_lossy().as_ref()])
-            .map_err(|e| format!("备份数据库失败：{e}"))?;
-        let snapshot = Connection::open(&temporary).map_err(|e| e.to_string())?;
-        snapshot
-            .execute_batch(
-                "CREATE TABLE backup_metadata (key TEXT PRIMARY KEY, value BLOB NOT NULL);",
-            )
-            .map_err(|e| e.to_string())?;
-        snapshot
-            .execute(
-                "INSERT INTO backup_metadata VALUES ('format_version', '1')",
-                [],
-            )
-            .map_err(|e| e.to_string())?;
-        snapshot
-            .execute(
-                "INSERT INTO backup_metadata VALUES ('local_storage', ?1)",
-                [serde_json::to_string(&local_storage).map_err(|e| e.to_string())?],
-            )
-            .map_err(|e| e.to_string())?;
-        if !include_agent {
-            remove_agent_settings(&snapshot)?;
-        } else {
-            let _guard = SECRET_FILE.lock().map_err(|_| "无法读取密钥")?;
-            match std::fs::read(dir.join(".env.local")) {
-                Ok(secret) => {
-                    snapshot
-                        .execute(
-                            "INSERT INTO backup_metadata VALUES ('env_local', ?1)",
-                            [secret],
-                        )
-                        .map_err(|e| e.to_string())?;
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("无法读取密钥：{e}")),
-            }
-        }
-        drop(snapshot);
+        snapshot_database(app, &temporary)?;
+        add_backup_metadata(app, &temporary, local_storage, include_agent, portable)?;
         let mut output = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -1694,7 +1723,7 @@ async fn export_backup(
         };
         let date = chrono::Local::now().format("%Y%m%d").to_string();
         let target = export_backup_path(&folder, &date);
-        write_backup(&app, &target, &local_storage, include_agent)?;
+        write_backup(&app, &target, &local_storage, include_agent, true)?;
         Ok(Some(target.to_string_lossy().into_owned()))
     })
     .await
@@ -1719,8 +1748,8 @@ async fn restore_backup(app: tauri::AppHandle, local_storage: std::collections::
             let integrity: String = source.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|_| "备份文件无法校验")?;
             if integrity != "ok" { return Err("备份数据库损坏".into()); }
             let version: String = source.query_row("SELECT value FROM backup_metadata WHERE key='format_version'", [], |r| r.get(0)).map_err(|_| "这不是受支持的 CatchLinger 备份")?;
-            if version != "1" { return Err("不支持此备份版本".into()); }
-            for table in ["items", "settings", "reader_notes", "custom_tags", "item_images"] {
+            if !matches!(version.as_str(), "1" | "2" | "3") { return Err("不支持此备份版本".into()); }
+            for table in ["items", "settings", "reader_notes", "custom_tags", if version == "1" { "item_images" } else { "image_refs" }] {
                 let exists: bool = source.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)", [table], |r| r.get(0)).map_err(|_| "备份结构无效")?;
                 if !exists { return Err(format!("备份缺少数据表：{table}")); }
             }
@@ -1731,10 +1760,13 @@ async fn restore_backup(app: tauri::AppHandle, local_storage: std::collections::
             let staged = Connection::open(&temp).map_err(|e| e.to_string())?;
             staged.execute_batch("DROP TABLE backup_metadata").map_err(|e| e.to_string())?;
             initialize_database(&staged).map_err(|e| format!("备份数据库结构无效：{e}"))?;
+            image_store::migrate(&staged, &dir)?;
+            if version == "2" { image_store::unpack(&staged, &dir)?; }
+            image_store::refs(&staged, None)?;
             let backup_dir = dir.join("backups");
             std::fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
             let safety = backup_dir.join(backup_filename()?);
-            write_backup(&app, &safety, &local_storage, true)?;
+            write_backup(&app, &safety, &local_storage, true, false)?;
             let mut target = database(&app)?;
             // Backups without Agent settings must not clear the current configuration.
             for key in ["deepseek_model", "ai_api_url", "ai_system_prompt", "mcp_enabled"] {
@@ -1797,13 +1829,15 @@ async fn export_browser_extension(format: String) -> Result<Option<String>, Stri
 #[tauri::command]
 async fn export_markdown(app: tauri::AppHandle, id: i64) -> Result<Option<String>, String> {
     let item = get_reader_item_in_db(&database(&app)?, id)?;
-    export::markdown(item).await
+    let images = export_images(&app, &item).await?;
+    export::markdown(item, images).await
 }
 
 #[tauri::command]
 async fn export_pdf(app: tauri::AppHandle, id: i64) -> Result<Option<String>, String> {
     let item = get_reader_item_in_db(&database(&app)?, id)?;
-    export::pdf(&app, item).await
+    let images = export_images(&app, &item).await?;
+    export::pdf(&app, item, images).await
 }
 
 fn main() {
@@ -1843,7 +1877,6 @@ fn main() {
             mark_collection_read,
             local_mcp::get_mcp_settings,
             local_mcp::set_mcp_enabled,
-            create_backup,
             export_backup,
             restore_backup,
             export_browser_extension,
@@ -1867,6 +1900,7 @@ fn main() {
             fetch_reader_content,
             open_original,
             render_markdown,
+            load_reader_image,
             set_item_state,
             list_reader_notes,
             list_all_reader_notes,
@@ -1963,6 +1997,35 @@ mod tests {
     }
 
     #[test]
+    fn partial_image_refetch_saves_summary_for_library_card_and_keeps_original_images() {
+        use super::*;
+        let mut conn = Connection::open_in_memory().unwrap();
+        initialize_database(&conn).unwrap();
+        conn.execute("INSERT INTO items(id,url,title,body) VALUES(1,'https://example.com/article','文章','原正文')", []).unwrap();
+        conn.execute("INSERT INTO image_refs(item_id,source,mime,hash,size) VALUES(1,'old.png','image/png',lower(hex(zeroblob(32))),8)", []).unwrap();
+        let partial = || analysis::Source {
+            deleted: false,
+            content_type: content_kind::ContentKind::Article,
+            title: "新标题".into(),
+            body: "重新获取的正文".into(),
+            warning: Some("有 5 张图片无法保存。".into()),
+            images: vec![],
+            incomplete: true,
+        };
+        let before = get_reader_item_in_db(&conn, 1).unwrap();
+        let result = replace_reader_source_in_db(&mut conn, &before, partial(), Some(" 模型简介 ")).unwrap();
+        assert_eq!(result.summary, "模型简介");
+        assert_eq!(search_items(&conn, "").unwrap()[0].summary, "模型简介");
+        assert_eq!(result.body, "原正文");
+        assert_eq!(result.images.len(), 1);
+        assert_eq!(result.images[0].source, "old.png");
+        assert!(result.source_note.contains("有 5 张图片无法保存"));
+        conn.execute("UPDATE items SET summary='手动编辑' WHERE id=1", []).unwrap();
+        let result = replace_reader_source_in_db(&mut conn, &result, partial(), Some("过时简介")).unwrap();
+        assert_eq!(result.summary, "手动编辑");
+    }
+
+    #[test]
     fn blocked_refetch_updates_only_summary_and_preserves_concurrent_edits() {
         use super::*;
         let mut conn = Connection::open_in_memory().unwrap();
@@ -2004,7 +2067,7 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         initialize_database(&conn).unwrap();
         conn.execute("INSERT INTO items(id,url,title,body,summary,tags,content_type) VALUES(1,'https://mp.weixin.qq.com/s?mid=1','原标题','原正文','原简介','[\"微信\"]','article')", []).unwrap();
-        conn.execute("INSERT INTO item_images (item_id, source, mime, data) VALUES (1, 'image.png', 'image/png', x'1234')", []).unwrap();
+        conn.execute("INSERT INTO image_refs (item_id, source, mime, hash,size) VALUES (1, 'image.png', 'image/png', lower(hex(zeroblob(32))), 2)", []).unwrap();
         let existing = get_reader_item_in_db(&conn, 1).unwrap();
         let result =
             replace_reader_source_in_db(&mut conn, &existing, analysis::Source::deleted(), None)
@@ -2329,7 +2392,7 @@ mod tests {
             [],
         )
         .unwrap();
-        conn.execute("INSERT INTO item_images (item_id, source, mime, data) VALUES (1, 'pic.png', 'image/png', x'1234')", []).unwrap();
+        conn.execute("INSERT INTO image_refs (item_id, source, mime, hash,size) VALUES (1, 'pic.png', 'image/png', lower(hex(zeroblob(32))), 2)", []).unwrap();
         let updated = update_reader_body_in_db(&conn, 1, "旧正文", "# 新正文").unwrap();
         assert_eq!(updated.body, "# 新正文");
         assert_eq!(updated.images.len(), 1);
@@ -2493,7 +2556,7 @@ mod tests {
             ],
         )
         .unwrap();
-        for query in ["rust", "数据库", "正文", "100%"] {
+        for query in ["rust", "数据库", "正文", "100%", "https://example.com", "EXAMPLE.COM"] {
             let items = search_items(&conn, query).unwrap();
             assert_eq!(items.len(), 1, "query: {query}");
             assert!(items[0].archived);
@@ -2788,7 +2851,9 @@ mod tests {
 
     #[test]
     fn saves_images_atomically_with_their_markdown() {
-        let conn = Connection::open_in_memory().unwrap();
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let conn = Connection::open(dir.join("db")).unwrap();
         initialize_database(&conn).unwrap();
         let image = assets::LocalImage {
             source: "pic.png".into(),
@@ -2810,7 +2875,7 @@ mod tests {
         let saved = get_reader_item_in_db(&conn, 1).unwrap();
         assert_eq!(saved.body, "![图](pic.png)");
         assert_eq!(saved.images.len(), 1);
-        assert_eq!(saved.images[0].data, image.data);
+        assert_eq!(STANDARD.encode(std::fs::read(dir.join("assets").join(&saved.images[0].hash[..2]).join(&saved.images[0].hash)).unwrap()), image.data);
         save_item_in_db(&conn, item("不完整", Some("部分图片失败"), vec![])).unwrap();
         let saved = get_reader_item_in_db(&conn, 1).unwrap();
         assert_eq!(saved.body, "![图](pic.png)");
@@ -2827,5 +2892,7 @@ mod tests {
         );
         save_item_in_db(&conn, item("新正文", None, vec![])).unwrap();
         assert!(get_reader_item_in_db(&conn, 1).unwrap().images.is_empty());
+        drop(conn);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

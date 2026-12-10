@@ -68,7 +68,11 @@ An OpenAI-compatible API URL, model, key, and custom system prompt are configura
 
 The AI diagnostics popup is off by default and can be enabled in AI settings. Prompt and response details remain in memory for the current session and are cleared when diagnostics is disabled. A redacted local diagnostic log remains available without storing prompts, response bodies, or API keys.
 
-Automatic backups run at startup and every five minutes, keeping the latest 30. They include AI and MCP settings and keys; manual exports exclude agent settings by default, with an option to include them. The stdio MCP log at `logs/cl-mcp.log` omits URL queries and fragments but can contain paths.
+On first use after upgrading, the app moves legacy image payloads into `assets/<first two hash digits>/<SHA-256>`, verifies the files, and compacts the database. Baidu Netdisk and WebDAV each upload missing images before publishing the article snapshot. A restored library opens immediately after the articles are downloaded. Images are fetched as they enter the viewport and cached for offline use. Upgrade all devices sharing the cloud library.
+
+Local recovery snapshots reference the asset directory or the configured cloud provider. For a portable offline copy, use Export Backup to include one copy of every referenced image. Older full backups can still be restored. Removing an article preserves immutable image files for historical snapshots.
+
+Before a cloud upload or restore, the app replaces `backups/cloud-sync-latest.sqlite3` with a local recovery copy. This copy includes AI and MCP settings and keys; manual exports exclude agent settings by default, with an option to include them. The stdio MCP log at `logs/cl-mcp.log` omits URL queries and fragments but can contain paths.
 
 ## Project structure
 

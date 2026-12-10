@@ -18,6 +18,15 @@ pub(crate) fn decide(local: i64, remote: Option<i64>, cloud_file_exists: bool) -
     }
 }
 
+/// Republish equal legacy snapshots without advancing the collection clock.
+pub fn upgrade_snapshot(decision: SyncDecision, legacy: bool, mode: &str) -> SyncDecision {
+    if legacy && mode != "pull" && decision == SyncDecision::Unchanged {
+        SyncDecision::Upload
+    } else {
+        decision
+    }
+}
+
 /// Restrict synchronization to the configured direction. A blocked direction never overwrites either side.
 pub(crate) fn allow_mode(decision: SyncDecision, mode: &str) -> Result<Option<SyncDecision>, &'static str> {
     if !matches!(mode, "pull" | "push" | "bidirectional") { return Err("同步方向无效"); }

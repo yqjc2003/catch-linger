@@ -36,7 +36,7 @@ async fn json(response: reqwest::Response) -> Result<Value, String> {
 
 pub async fn fetch(source: &str, input: &str, api_key: &str) -> Result<Vec<BookmarkImportEntry>, String> {
     let id = source_id(source, input)?;
-    let client = reqwest::Client::builder().user_agent("CatchLinger/0.2.0").timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent(crate::USER_AGENT).timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())?;
     let mut entries = Vec::new();
     match source {
         "github" => {

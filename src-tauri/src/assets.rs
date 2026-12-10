@@ -8,7 +8,7 @@ use std::{
 };
 use url::Url;
 
-const MAX_IMAGE: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_IMAGE: usize = 2 * 1024 * 1024;
 const MAX_TOTAL: usize = 8 * 1024 * 1024;
 const MAX_IMAGES: usize = 24;
 
@@ -136,7 +136,7 @@ async fn resolve_public(host: &str, port: u16) -> Result<Vec<SocketAddr>, String
     public_dns_answers(&data, port)
 }
 
-fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn image_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {
@@ -193,7 +193,7 @@ async fn download(mut url: Url, bilibili_page: bool) -> Result<(String, Vec<u8>)
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .resolve_to_addrs(host, &addresses)
-            .user_agent("CatchLinger/0.1")
+            .user_agent(crate::USER_AGENT)
             .build()
             .map_err(|_| "无法创建图片连接")?;
         let mut request = client.get(url.clone());

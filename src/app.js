@@ -1,5 +1,5 @@
 import { parseBookmarks } from './bookmarks.mjs';
-import { captureReadingPosition, readingScrollTop, waitForReaderImages } from './reader-position.mjs';
+import { captureReadingPosition, readingScrollTop } from './reader-position.mjs';
 import { selectionAnchor, imageAnchor, findAnnotation, annotationsAtPoint, annotationPopoverPosition } from './annotation-anchor.mjs';
 import { measureReadingText, estimateReadingProgress } from './reading-estimate.mjs';
 import { countTagItems, matchesLibraryView, toggleTag } from './library-filter.mjs';
@@ -10,6 +10,14 @@ import { readerNoticePresentation } from './reader-notice.mjs';
 import { AI_DIAGNOSTICS_PREFERENCE, readAiDiagnosticsPreference, shouldCaptureAiTrace } from './ai-diagnostics-preference.mjs';
 
 initColumnResize(document.querySelector('.workspace'));
+
+const libraryScroll = document.querySelector('#library-scroll');
+let libraryScrollTimer;
+libraryScroll.addEventListener('scroll', () => {
+  libraryScroll.classList.add('is-scrolling');
+  clearTimeout(libraryScrollTimer);
+  libraryScrollTimer = setTimeout(() => libraryScroll.classList.remove('is-scrolling'), 1000);
+}, { passive: true });
 
 const compactNavigation = window.matchMedia('(max-width: 820px)');
 const sidebar = document.querySelector('#sidebar');
@@ -295,11 +303,6 @@ function snapshotLocalStorage() {
   }
   return snapshot;
 }
-async function backupData() {
-  try {
-    await invoke('create_backup', { localStorage: snapshotLocalStorage() });
-  } catch (error) { libraryMessage.textContent = `数据备份失败：${error}`; }
-}
 const form = document.querySelector('#add-form');
 const settingsForm = document.querySelector('#ai-form');
 const items = document.querySelector('#items');
@@ -353,8 +356,6 @@ document.querySelector('#backup-form').addEventListener('submit', async (event) 
   } catch (error) { status.textContent = `备份失败：${error}`; status.hidden = false; }
   finally { button.disabled = false; }
 });
-backupData();
-setInterval(() => backupData(), 5 * 60 * 1000);
 const readerOperations = document.querySelector('#reader-operations');
 const readerExport = document.querySelector('#reader-export');
 const readerLike = document.querySelector('#reader-like');
@@ -1175,6 +1176,51 @@ document.querySelector('#reader-notice-ai').addEventListener('click', () => docu
 document.querySelector('#reader-notice-edit').addEventListener('click', () => { if (currentItem) openTagEditor(currentItem); });
 const page = document.querySelector('#reading-page');
 const readerBody = document.querySelector('#reader-body');
+let readerImageObserver;
+function renderReaderImages(html, itemId, version) {
+  readerImageObserver?.disconnect();
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const images = template.content.querySelectorAll('img[src^="cl-image:"]');
+  const pending = new Map();
+  async function load(image) {
+    if (!image.isConnected || version !== readerVersion) return;
+    const hash = image.dataset.assetHash;
+    try {
+      if (!pending.has(hash)) pending.set(hash, invoke('load_reader_image', { id: itemId, hash }));
+      const src = await pending.get(hash);
+      if (image.isConnected && version === readerVersion) {
+        image.src = src;
+        image.classList.remove('reader-image-placeholder');
+      }
+    } catch (error) {
+      if (!image.isConnected || version !== readerVersion) return;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = '图片未加载，重试';
+      retry.title = String(error);
+      retry.addEventListener('click', () => { retry.remove(); load(image); }, { once: true });
+      image.after(retry);
+    } finally {
+      pending.delete(hash);
+    }
+  }
+  readerImageObserver = new IntersectionObserver((entries, observer) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      load(entry.target);
+    }
+  });
+  for (const image of images) {
+    image.dataset.assetHash = image.getAttribute('src').slice('cl-image:'.length);
+    image.removeAttribute('src');
+    image.classList.add('reader-image-placeholder');
+    if (!image.alt) image.alt = '文章图片';
+    readerImageObserver.observe(image);
+  }
+  readerBody.replaceChildren(template.content);
+}
 const editReaderButton = document.querySelector('#edit-reader-body');
 const readerEditor = document.querySelector('#reader-editor');
 const readerEditorInput = document.querySelector('#reader-editor-input');
@@ -1553,14 +1599,13 @@ async function showReaderContent(result, item, version, annotation = null) {
   }
   readerEmpty.hidden = !!result.body.trim();
   if (!result.body.trim()) { editReaderButton.disabled = !!readerFetches.get(item.id)?.loading; if (annotation) jumpToAnnotation(annotation); return; }
-  const html = await invoke('render_markdown', { body: result.body, images: result.images || [] });
+  readerBody.classList.toggle('wechat-article', /^https?:\/\/mp\.weixin\.qq\.com\//i.test(result.url));
+  const html = await invoke('render_markdown', { body: result.body, images: result.images || [], url: result.url });
   if (version !== readerVersion) return;
   // HTML 由 Rust 的 Markdown 渲染器和白名单清理器共同生成。
-  readerBody.innerHTML = html;
+  renderReaderImages(html, item.id, version);
   const firstHeading = readerBody.firstElementChild;
   readerTitle.hidden = repeatsReaderTitle(item.title, firstHeading?.textContent || '', firstHeading?.tagName);
-  await waitForReaderImages(readerBody.querySelectorAll('img'));
-  if (version !== readerVersion) return;
   readingBlocks = [...readerBody.children].map((element) => measureReadingText(element.textContent || ''));
   scheduleReadingEstimate();
   refreshNotes(item.id).catch((error) => { document.querySelector('#note-message').textContent = String(error); });
@@ -1660,6 +1705,7 @@ async function closeReader() {
   clearTimeout(positionTimer);
   saveReaderPosition();
   if (document.body.classList.contains('reader-fullscreen')) setReaderFullscreen(false);
+  readerImageObserver?.disconnect();
   readerVersion++;
   readerReady = false;
   restoringPosition = false;

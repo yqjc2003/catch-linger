@@ -18,7 +18,10 @@ fn network_error(error: reqwest::Error) -> String {
 pub(crate) struct PublicConfig { url: String, username: String, configured: bool, allow_invalid_cert: bool, mode: String }
 fn path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> { Ok(crate::data_dir(app)?.join("webdav.json")) }
 fn load(app: &tauri::AppHandle) -> Result<Config, String> {
-    let bytes = std::fs::read(path(app)?).map_err(|_| "请先配置 WebDAV")?;
+    load_from(&crate::data_dir(app)?)
+}
+fn load_from(dir: &std::path::Path) -> Result<Config,String> {
+    let bytes = std::fs::read(dir.join("webdav.json")).map_err(|_| "请先配置 WebDAV")?;
     serde_json::from_slice(&bytes).map_err(|_| "WebDAV 配置无效".into())
 }
 fn endpoint(raw: &str) -> Result<url::Url, String> {
@@ -66,6 +69,99 @@ async fn probe(client: &reqwest::Client, config: &Config) -> Result<(), String> 
     if !response.status().is_success() { return Err(status_error(response.status())); }
     Ok(())
 }
+pub(crate) async fn fetch_image(
+    dir: &std::path::Path,
+    image: &crate::image_store::ImageRef,
+) -> Result<Vec<u8>, String> {
+    let config = load_from(dir)?;
+    let url = remote_directory(&config.url)?
+        .join(&format!("assets/{}", image.hash))
+        .map_err(|_| "图片路径无效")?;
+    let mut res = client(&config)?
+        .get(url)
+        .basic_auth(&config.username, Some(&config.password))
+        .send()
+        .await
+        .map_err(network_error)?;
+    if !res.status().is_success() {
+        return Err(status_error(res.status()));
+    }
+    let mut bytes = Vec::with_capacity(image.size);
+    while let Some(chunk) = res.chunk().await.map_err(network_error)? {
+        if bytes.len() + chunk.len() > image.size {
+            return Err("图片大小不匹配".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+async fn upload_images(
+    dir: &std::path::Path,
+    client: &reqwest::Client,
+    config: &Config,
+    snapshot: &std::path::Path,
+) -> Result<(), String> {
+    let images = crate::image_store::snapshot_refs(snapshot)?;
+    if images.is_empty() {
+        return Ok(());
+    }
+    let directory = remote_directory(&config.url)?
+        .join("assets/")
+        .map_err(|_| "图片目录无效")?;
+    let auth =
+        |req: reqwest::RequestBuilder| req.basic_auth(&config.username, Some(&config.password));
+    let status = auth(client.request(
+        reqwest::Method::from_bytes(b"MKCOL").unwrap(),
+        directory.clone(),
+    ))
+    .send()
+    .await
+    .map_err(network_error)?
+    .status();
+    if !status.is_success() && status != reqwest::StatusCode::METHOD_NOT_ALLOWED {
+        return Err(status_error(status));
+    }
+    use futures_util::{stream, TryStreamExt};
+    stream::iter(images.into_iter().map(Ok::<_, String>))
+        .try_for_each_concurrent(6, |image| {
+            let directory = &directory;
+            async move {
+                let url = directory.join(&image.hash).map_err(|_| "图片路径无效")?;
+                let check = auth(client.head(url.clone()))
+                    .send()
+                    .await
+                    .map_err(network_error)?;
+                if check.status().is_success() {
+                    if check
+                        .headers()
+                        .get(reqwest::header::CONTENT_LENGTH)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .is_some_and(|size| size != image.size)
+                    {
+                        return Err(format!("云端图片长度不匹配：{}", image.hash));
+                    }
+                    return Ok(());
+                }
+                if check.status() != reqwest::StatusCode::NOT_FOUND {
+                    return Err(status_error(check.status()));
+                }
+                let res = auth(client.put(url))
+                    .header(reqwest::header::IF_NONE_MATCH, "*")
+                    .body(image.bytes(dir).await?)
+                    .send()
+                    .await
+                    .map_err(network_error)?;
+                if !res.status().is_success() {
+                    return Err(status_error(res.status()));
+                }
+                Ok(())
+            }
+        })
+        .await
+}
+
 #[tauri::command]
 pub(crate) fn webdav_config(app: tauri::AppHandle) -> Result<PublicConfig, String> {
     match load(&app) { Ok(c) => Ok(PublicConfig { url: c.url, username: c.username, configured: true, allow_invalid_cert: c.allow_invalid_cert, mode: c.mode }), Err(_) if !path(&app)?.exists() => Ok(PublicConfig { url: String::new(), username: String::new(), configured: false, allow_invalid_cert: false, mode: default_mode() }), Err(e) => Err(e) }
@@ -85,6 +181,7 @@ pub(crate) async fn webdav_save(app: tauri::AppHandle, url: String, username: St
 #[tauri::command]
 pub(crate) async fn webdav_sync(app: tauri::AppHandle, local_storage: HashMap<String, String>) -> Result<String, String> {
     let _guard = LOCK.lock().await;
+    let _sync = crate::CLOUD_SYNC_LOCK.lock().await;
     let config = load(&app)?;
     let client = client(&config)?;
     let url = ensure_directories(&client, &config).await?.join("catchlinger.db").map_err(|_| "WebDAV 地址无效")?;
@@ -108,11 +205,18 @@ pub(crate) async fn webdav_sync(app: tauri::AppHandle, local_storage: HashMap<St
             Some(crate::baidu_auth::snapshot_time(&remote_path)?)
         } else { None };
         if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
-        match sync_decision(local_time, remote_time, &config.mode)? {
+        let legacy = if remote_time == Some(local_time) && config.mode != "pull" {
+            let db = rusqlite::Connection::open_with_flags(&remote_path,rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+            crate::image_store::legacy(&db)?
+        } else { false };
+        match sync_decision(local_time, remote_time, &config.mode)?.map(|decision| crate::sync_decision::upgrade_snapshot(decision,legacy,&config.mode)) {
             Some(crate::sync_decision::SyncDecision::Unchanged) => Ok("本地与 WebDAV 已是最新".into()),
             Some(crate::sync_decision::SyncDecision::Upload) => {
                 observer.execute("VACUUM INTO ?1", [local_path.to_string_lossy().as_ref()]).map_err(|e| format!("创建快照失败：{e}"))?;
                 if crate::baidu_auth::snapshot_time(&local_path)? != local_time || crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
+                crate::save_sync_backup(&app, &local_storage, Some(&local_path))?;
+                upload_images(&dir,&client,&config,&local_path).await?;
+                if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("上传图片期间本地数据发生变化，请重试".into()); }
                 let bytes = std::fs::read(&local_path).map_err(|_| "读取快照失败")?;
                 let mut request = client.put(url.clone()).basic_auth(&config.username, Some(&config.password)).header(reqwest::header::CONTENT_TYPE, "application/octet-stream");
                 request = match etag { Some(tag) => request.header(reqwest::header::IF_MATCH, tag), None => request.header(reqwest::header::IF_NONE_MATCH, "*") };
@@ -125,15 +229,16 @@ pub(crate) async fn webdav_sync(app: tauri::AppHandle, local_storage: HashMap<St
                 let check = client.get(url).basic_auth(&config.username, Some(&config.password)).header(reqwest::header::IF_MATCH, etag.as_ref().unwrap()).send().await.map_err(|_| "无法确认云端数据")?;
 
                 if !check.status().is_success() || check.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()) != etag.as_deref() { return Err("云端数据已变化，请重试".into()); }
-                let backup_dir = dir.join("backups"); std::fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
-                let safety = backup_dir.join(crate::backup_filename()?);
-                crate::write_backup(&app, &safety, &local_storage, true)?;
+                crate::save_sync_backup(&app, &local_storage, None)?;
                 if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
-                let staged = rusqlite::Connection::open_with_flags(&remote_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| "无法打开云端数据库")?;
+                let staged = crate::image_store::prepare_restore(&remote_path,&dir)?;
+                if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("同步期间本地数据发生变化，请重试".into()); }
                 let mut target = crate::database(&app)?;
                 let backup = rusqlite::backup::Backup::new(&staged, &mut target).map_err(|e| e.to_string())?;
                 backup.run_to_completion(128, std::time::Duration::from_millis(50), None).map_err(|e| e.to_string())?;
-                drop(backup); let _ = app.emit("collection-changed", ());
+                drop(backup);
+                let _ = std::fs::write(dir.join("image-provider"), "webdav");
+                let _ = app.emit("collection-changed", ());
                 Ok("WebDAV 数据较新，已恢复到本地；还原前数据已备份".into())
             }
         }
@@ -152,6 +257,58 @@ mod tests {
         assert_eq!(sync_decision(2, Some(1), "push").unwrap(), Some(SyncDecision::Upload));
         assert_eq!(sync_decision(1, Some(2), "bidirectional").unwrap(), Some(SyncDecision::Download));
     }
+    #[test]
+    fn uploads_each_hash_once_and_recovers_verified_images_on_demand() {
+        use axum::{body::Bytes, extract::State, http::{Method, StatusCode}, response::IntoResponse, routing::any, Router};
+        use std::sync::{Arc,Mutex};
+        #[derive(Default)]
+        struct Remote { bytes: Vec<u8>, puts: usize, gets: usize }
+        async fn serve(State(shared): State<Arc<Mutex<Remote>>>, method: Method, bytes: Bytes) -> axum::response::Response {
+            let mut remote = shared.lock().unwrap();
+            match method {
+                Method::HEAD if !remote.bytes.is_empty() => (StatusCode::OK,[("Content-Length",remote.bytes.len().to_string())]).into_response(),
+                Method::PUT => { remote.bytes = bytes.to_vec(); remote.puts += 1; StatusCode::CREATED.into_response() }
+                Method::GET => { remote.gets += 1; remote.bytes.clone().into_response() }
+                m if m.as_str() == "MKCOL" => StatusCode::CREATED.into_response(),
+                _ => StatusCode::NOT_FOUND.into_response()
+            }
+        }
+        tauri::async_runtime::block_on(async {
+            let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let bytes = b"\x89PNG\r\n\x1a\n";
+            let image = crate::image_store::save(&dir,"pic".into(),"image/png".into(),bytes).unwrap();
+            let db_path = dir.join("snapshot.db");
+            let db = rusqlite::Connection::open(&db_path).unwrap();
+            crate::initialize_database(&db).unwrap();
+            crate::image_store::insert(&db,1,&image).unwrap();
+            crate::image_store::insert(&db,2,&image).unwrap();
+            drop(db);
+            let remote = Arc::new(Mutex::new(Remote::default()));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let config = Config { url: format!("http://{}/",listener.local_addr().unwrap()), username: "test".into(), password: "test".into(), allow_invalid_cert: false, mode: "bidirectional".into() };
+            let router = Router::new().fallback(any(serve)).with_state(remote.clone());
+            let server = tokio::spawn(async move { axum::serve(listener,router).await.unwrap() });
+            std::fs::write(dir.join("webdav.json"),serde_json::to_vec(&config).unwrap()).unwrap();
+            for _ in 0..2 { upload_images(&dir,&client(&config).unwrap(),&config,&db_path).await.unwrap(); }
+            assert_eq!(remote.lock().unwrap().puts,1);
+            let file = dir.join("assets").join(&image.hash[..2]).join(&image.hash);
+            std::fs::remove_file(&file).unwrap();
+            let restored = crate::image_store::prepare_restore(&db_path,&dir).unwrap();
+            assert_eq!(crate::image_store::refs(&restored,Some(2)).unwrap().len(),1);
+            drop(restored);
+            assert_eq!(remote.lock().unwrap().gets,0);
+            assert_eq!(image.bytes(&dir).await.unwrap(),bytes);
+            assert_eq!(image.bytes(&dir).await.unwrap(),bytes);
+            assert_eq!(remote.lock().unwrap().gets,1);
+            std::fs::remove_file(&file).unwrap();
+            remote.lock().unwrap().bytes = vec![0;bytes.len()];
+            assert!(image.bytes(&dir).await.is_err());
+            assert!(!file.exists());
+            server.abort();
+            std::fs::remove_dir_all(dir).unwrap();
+        });
+    }
+
     #[test]
     fn validates_and_normalizes_directory_url() {
         assert_eq!(endpoint("https://192.168.31.168:5006").unwrap().as_str(), "https://192.168.31.168:5006/");

@@ -52,13 +52,13 @@ async fn save_path(item: &ReaderItem, extension: &'static str) -> Result<Option<
     .map_err(|e| e.to_string())
 }
 
-pub async fn markdown(item: ReaderItem) -> Result<Option<String>, String> {
+pub async fn markdown(item: ReaderItem, images: Vec<crate::assets::LocalImage>) -> Result<Option<String>, String> {
     let Some(path) = save_path(&item, "md").await? else {
         return Ok(None);
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let mut body = item.body;
-        for image in item.images {
+        let mut body = crate::markdown::reading_markdown(&item.body, &item.url).into_owned();
+        for image in images {
             body = body.replace(
                 &image.source,
                 &format!("data:{};base64,{}", image.mime, image.data),
@@ -84,11 +84,11 @@ impl Drop for ExportWindow {
     }
 }
 
-pub async fn pdf(app: &tauri::AppHandle, item: ReaderItem) -> Result<Option<String>, String> {
+pub async fn pdf(app: &tauri::AppHandle, item: ReaderItem, images: Vec<crate::assets::LocalImage>) -> Result<Option<String>, String> {
     let Some(path) = save_path(&item, "pdf").await? else {
         return Ok(None);
     };
-    let html = crate::markdown::render(&item.body, &item.images)?;
+    let html = crate::markdown::render(&crate::markdown::reading_markdown(&item.body, &item.url), &images)?;
     let payload = serde_json::json!({"title": item.title, "url": item.url, "html": html});
     let script = format!(
         r#"addEventListener('DOMContentLoaded', async () => {{

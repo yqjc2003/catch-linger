@@ -345,7 +345,7 @@ async fn fetch_html_with_url(
                 attempt.follow()
             }
         }))
-        .user_agent("CatchLinger/0.1")
+        .user_agent(crate::USER_AGENT)
         .build()
         .map_err(|_| "无法创建网络连接".to_string())?;
     let mut response = client
@@ -480,7 +480,7 @@ async fn github_api_text(path: &str, accept: &str) -> Result<Option<String>, Str
                 attempt.follow()
             }
         }))
-        .user_agent("CatchLinger/0.1")
+        .user_agent(crate::USER_AGENT)
         .build()
         .map_err(|_| "无法创建 GitHub 网络连接".to_string())?;
     let mut response = client
