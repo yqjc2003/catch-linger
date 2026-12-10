@@ -2,7 +2,7 @@
 
 All You Need Is Calm.
 
-**English** | [简体中文](README.zh-CN.md)
+**English** | [Simplified Chinese](README.zh-CN.md)
 
 PageHub is a local-first desktop app for collecting, reading, and annotating links and notes. Built with Rust and Tauri, it uses the operating system's WebView; it does not bundle Chrome or require an online account or hosted backend. Collections are stored locally in SQLite.
 
@@ -40,11 +40,11 @@ The Windows installer is written to `src-tauri/target/release/bundle/nsis/`. Bui
 
 ## Local MCP, Skill, and browser extension
 
-Enable **Settings → MCP 设置** in the client. The service is off by default, listens only on `127.0.0.1:46917`, and stops with the app. Once enabled, the setting is restored on subsequent launches. Local programs can access the service without a token.
+Enable **Settings → MCP settings** in the client. The service is off by default, listens only on `127.0.0.1:46917`, and stops with the app. Once enabled, the setting is restored on subsequent launches. Local programs can access the service without a token.
 
 Connect an MCP client using Streamable HTTP at `http://127.0.0.1:46917/mcp`. The service exposes `pagehub_save`, `pagehub_search`, and `pagehub_list_tags`. Saving an existing URL does not overwrite the existing item.
 
-For stdio clients, copy the generated `mcpServers` configuration from **Settings → MCP 设置**. The client starts `pagehub-mcp.exe` on demand; it accesses the local database directly and does not require the desktop app or HTTP service to be running. Copy the configuration again after updating the app.
+For stdio clients, copy the generated `mcpServers` configuration from **Settings → MCP settings**. The client starts `pagehub-mcp.exe` on demand; it accesses the local database directly and does not require the desktop app or HTTP service to be running. Copy the configuration again after updating the app.
 
 The [PageHub Skill](skills/pagehub/SKILL.md) sends URLs to the running client. On Windows, install it for the current user with `pnpm skill:install`. The [browser extension](extension/) uses Native Messaging to start the local capture program on demand; the desktop app and MCP service do not need to be running. Install the Windows app, then load the extension unpacked. The installer registers the native host for the current user in Chrome and Edge. Captures use the current browser page, with a 32 MiB message limit.
 

@@ -11,13 +11,31 @@ import { AI_DIAGNOSTICS_PREFERENCE, readAiDiagnosticsPreference, shouldCaptureAi
 
 initColumnResize(document.querySelector('.workspace'));
 
+const brand = document.querySelector('.brand-button');
+const libraryToolbar = document.querySelector('.library-toolbar');
+new ResizeObserver(() => {
+  libraryToolbar.style.setProperty('--brand-height', `${brand.getBoundingClientRect().height}px`);
+}).observe(brand);
+
 const libraryScroll = document.querySelector('#library-scroll');
+const searchDrawer = libraryScroll.querySelector('.search-drawer');
+let lastLibraryScrollTop = libraryScroll.scrollTop;
 let libraryScrollTimer;
 libraryScroll.addEventListener('scroll', () => {
+  const top = libraryScroll.scrollTop;
+  const delta = top - lastLibraryScrollTop;
+  if (top === 0 || Math.abs(delta) >= 8) {
+    searchDrawer.classList.toggle('is-retracted', delta > 0 && top >= searchDrawer.offsetHeight);
+    lastLibraryScrollTop = top;
+  }
   libraryScroll.classList.add('is-scrolling');
   clearTimeout(libraryScrollTimer);
   libraryScrollTimer = setTimeout(() => libraryScroll.classList.remove('is-scrolling'), 1000);
 }, { passive: true });
+libraryToolbar.addEventListener('pointerenter', (event) => {
+  if (event.pointerType === 'mouse' || event.pointerType === 'pen') searchDrawer.classList.remove('is-retracted');
+});
+searchDrawer.addEventListener('focusin', () => searchDrawer.classList.remove('is-retracted'));
 
 const compactNavigation = window.matchMedia('(max-width: 820px)');
 const sidebar = document.querySelector('#sidebar');
