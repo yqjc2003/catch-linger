@@ -929,8 +929,8 @@ fn validate_item_metadata(title: &str, summary: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn save_item(app: tauri::AppHandle, item: SaveItem) -> Result<(), String> {
-    if save_item_in_db_with_options(&database(&app)?, item, true)? {
+fn save_item(app: tauri::AppHandle, item: SaveItem, note: Option<String>) -> Result<(), String> {
+    if save_item_in_db_with_note(&database(&app)?, item, true, note.as_deref().unwrap_or(""))? {
         Ok(())
     } else {
         Err("该链接已收录，请在收藏列表中打开已有内容。".into())
@@ -1014,6 +1014,18 @@ fn save_item_in_db_with_options(
     item: SaveItem,
     only_new: bool,
 ) -> Result<bool, String> {
+    save_item_in_db_with_note(conn, item, only_new, "")
+}
+
+fn save_item_in_db_with_note(
+    conn: &Connection,
+    item: SaveItem,
+    only_new: bool,
+    note: &str,
+) -> Result<bool, String> {
+    if note.chars().count() > 10000 {
+        return Err("笔记不能超过 10000 个字符".into());
+    }
     let parsed = Url::parse(item.url.trim()).map_err(|_| "请输入有效的网址".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err("仅支持 HTTP 或 HTTPS 网址".into());
@@ -1040,11 +1052,7 @@ fn save_item_in_db_with_options(
         return Err("内容提示过长".into());
     }
     let source_incomplete = item.source_incomplete.unwrap_or(!source_note.is_empty());
-    let images = if link_only {
-        vec![]
-    } else {
-        item.images.unwrap_or_default()
-    };
+    let images = if link_only && content_type != content_kind::ContentKind::Video { vec![] } else { item.images.unwrap_or_default() };
     if images.len() > 24 {
         return Err("图片数量超过限制".into());
     }
@@ -1092,6 +1100,9 @@ fn save_item_in_db_with_options(
             )
             .map_err(|e| e.to_string())?;
         replace_images(&tx, id, &decoded)?;
+    }
+    if !note.trim().is_empty() {
+        tx.execute("INSERT INTO reader_notes (item_id, body) SELECT id, ?1 FROM items WHERE url = ?2", params![note.trim(), parsed.as_str()]).map_err(|e| e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(true)
@@ -1503,7 +1514,7 @@ fn replace_reader_source_in_db(
     let link_only = source.content_type.is_link_only();
     if link_only {
         source.body.clear();
-        source.images.clear();
+        if source.content_type != content_kind::ContentKind::Video { source.images.clear(); }
     }
     if !link_only && source.incomplete
         && (source.body.trim().is_empty() || !existing.body.trim().is_empty())
@@ -1560,7 +1571,7 @@ fn replace_reader_source_in_db(
         )
         .map_err(|e| e.to_string())?;
     if changed > 0 {
-        replace_images(&tx, existing.id, &decoded)?;
+        if !link_only || !decoded.is_empty() { replace_images(&tx, existing.id, &decoded)?; }
     }
     tx.commit().map_err(|e| e.to_string())?;
     get_reader_item_in_db(conn, existing.id)
@@ -1930,6 +1941,7 @@ fn main() {
             baidu_auth::baidu_cancel_authorization,
             baidu_auth::baidu_session_status,
             baidu_auth::baidu_upload_snapshot,
+            baidu_auth::baidu_recover_incomplete_snapshot,
             mark_collection_read,
             local_mcp::get_mcp_settings,
             local_mcp::set_mcp_enabled,
@@ -2395,6 +2407,22 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
     use super::*;
+
+    #[test]
+    fn collection_note_is_saved_with_new_item_and_not_with_duplicate() {
+        let conn = Connection::open_in_memory().unwrap();
+        initialize_database(&conn).unwrap();
+        let item = || SaveItem {
+            url: "https://example.com/".into(), title: "示例".into(), summary: String::new(),
+            tags: vec![], body: None, source_note: None, images: None,
+            source_incomplete: None, content_type: None,
+        };
+        assert!(save_item_in_db_with_note(&conn, item(), true, "  想法  ").unwrap());
+        assert!(!save_item_in_db_with_note(&conn, item(), true, "重复笔记").unwrap());
+        let notes: Vec<String> = conn.prepare("SELECT body FROM reader_notes").unwrap()
+            .query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(notes, vec!["想法"]);
+    }
 
     #[test]
     fn local_agent_does_not_overwrite_existing_collection() {

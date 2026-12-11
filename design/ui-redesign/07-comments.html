@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PageHub · 设计稿 07 批注侧栏</title>
+<link rel="stylesheet" href="pagehub-ui.css">
+</head>
+<body style="background:#f7f8f4">
+<div style="padding:16px 24px;background:#eef3c6;color:#1f3738;font:14px/1.6 system-ui,sans-serif">实施状态：链接内容笔记和简介批注、窄窗口隐藏批注栏、列表新增笔记入口、视频封面基础抓取与兜底已完成。固定批注侧栏、编号双向跳转、收录时写笔记及整体视觉改版仍待实施。批注仅供个人使用，不需要回复或解决状态。详见 <a href="IMPLEMENTATION.md">实施说明</a>。</div>
+
+<div class="doc">
+
+  <div class="doc-head">
+    <p class="doc-kicker">PageHub · UI 设计稿 07</p>
+    <h1>批注改成右侧栏</h1>
+    <p>现在的批注是点一下弹出来的小浮窗，写完就飘在正文上，读到第三处批注时正文就被挡住一半。新版改成 Word「审阅」那套：<b>文章右侧固定一栏，集中列出本文的全部批注</b>，正文里的批注只留编号锚点；点编号跳到对应批注，点批注跳回对应正文。链接型内容（资讯、视频）同样可以写批注，锚点落在简介上；视频页另外有封面图与视频简介。</p>
+  </div>
+
+  <!-- ============ 主画面 ============ -->
+  <section class="doc-sec" style="padding-top:36px">
+    <p class="stage-label">专注阅读 · 批注栏打开</p>
+    <div class="stage" style="padding:0">
+      <div class="workspace is-reading has-comments" style="height:660px">
+
+        <main class="desk" aria-label="阅读区">
+          <div class="desk-progress"><span style="width:38%"></span></div>
+
+          <div class="desk-bar">
+            <div class="desk-bar-l">
+              <button class="icobtn" type="button" aria-label="关闭阅读"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+              <button class="icobtn" type="button" aria-label="打开目录"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+            </div>
+            <div class="desk-bar-r">
+              <button class="icobtn" type="button" aria-label="编辑原文"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4"/></svg></button>
+              <button class="icobtn is-dots" type="button" aria-label="更多阅读操作"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+            </div>
+          </div>
+
+          <article class="page" style="padding:36px 32px 72px">
+            <h1 class="page-title">X 上的 Addy Osmani: “Good writing, with or without an agent” / X</h1>
+            <div class="page-meta">
+              <span class="m-src">Addy Osmani</span>
+              <span class="m-src">@addyosmani</span>
+              <span>114 万次浏览</span>
+              <span>2026 年 7 月 12 日</span>
+            </div>
+
+            <div class="page-body">
+              <p>Good writing is something only you can write: your perspective, your experiences, your passion for something. If you want to write well, the secret is to have something to say — and to say it in a way only you could.</p>
+
+              <p>Every writer knows the feeling of sitting down at a blank page. The cursor blinks, and for a moment everything you wanted to say feels like it belongs to someone else.</p>
+
+              <blockquote>Agent 能把「写得像样」这件事做到八九十分，但最后那一分永远来自你自己。</blockquote>
+
+              <h2>为什么 AI 写出来的文章总差一口气</h2>
+              <p><span class="anno is-active">差的不是措辞，是立场</span><span class="anno-mark is-active">1</span>。一篇没有立场的文章，读起来像一份正确但无用说明书：信息都在，但读者拿不走任何东西。</p>
+
+              <p>当工具替你想「应该说什么」，你也就把唯一不可替代的部分交了出去。</p>
+
+              <h3>把 AI 放在它该在的位置</h3>
+              <ul>
+                <li><span class="anno">让它整理你已经说出口的东西</span><span class="anno-mark">2</span>，而不是替你开口。</li>
+                <li>让它挑出结构问题，而不是替你决定结构。</li>
+              </ul>
+
+              <p>换句话说，工具做得越好，你越应该把注意力挪回自己身上——那里才有别人拿不走的东西。</p>
+            </div>
+          </article>
+        </main>
+
+        <!-- ============ 批注栏 ============ -->
+        <aside class="comments" aria-label="批注">
+          <div class="comments-head">
+            <span class="comments-title">批注</span>
+            <span class="comments-count">3</span>
+            <button class="comments-close" type="button" aria-label="收起批注栏">✕</button>
+          </div>
+
+          <div class="comments-list">
+            <div class="comment is-active">
+              <div class="comment-head">
+                <span class="comment-num">1</span>
+                <span class="comment-author">jc</span>
+                <span class="comment-time">今天 14:40</span>
+              </div>
+              <p class="comment-text">差的是立场，不差措辞。</p>
+              <p class="comment-quote">差的不是措辞，是立场。一篇没有立场的文章……</p>
+              <div class="comment-acts">
+                <button type="button">编辑</button>
+                <button type="button">定位原文</button>
+                <button class="is-danger" type="button">删除</button>
+              </div>
+            </div>
+
+            <div class="comment">
+              <div class="comment-head">
+                <span class="comment-num">2</span>
+                <span class="comment-author">jc</span>
+                <span class="comment-time">今天 15:03</span>
+              </div>
+              <p class="comment-text">这句可以当开篇引子。</p>
+              <p class="comment-quote">让它整理你已经说出口的东西，而不是替你开口。</p>
+              <div class="comment-acts">
+                <button type="button">编辑</button>
+                <button type="button">定位原文</button>
+                <button class="is-danger" type="button">删除</button>
+              </div>
+            </div>
+
+            <div class="comment">
+              <div class="comment-head">
+                <span class="comment-num">3</span>
+                <span class="comment-author">jc</span>
+                <span class="comment-time">昨天 21:10</span>
+              </div>
+              <p class="comment-text">这段和上一条重复了。</p>
+              <p class="comment-quote">Agent 能把「写得像样」这件事做到八九十分……</p>
+              <div class="comment-acts">
+                <button type="button">编辑</button>
+                <button type="button">定位原文</button>
+                <button class="is-danger" type="button">删除</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="comment-composer">
+            <div class="quote">选中文字后在此写下想法</div>
+            <textarea placeholder="写批注…"></textarea>
+            <div class="row">
+              <button class="btn" type="button">取消</button>
+              <span class="spacer"></span>
+              <button class="btn is-primary" type="button">添加批注</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 链接型内容的批注 ============ -->
+  <section class="doc-sec">
+    <h2>链接型内容也能写批注</h2>
+    <p class="lede">资讯类和视频类没有正文，批注就锚在<b>简介</b>上 —— 这是链接型内容唯一被保存下来的文字。「收录链接」时也可以直接新增笔记，不必先打开阅读区。</p>
+    <div class="stage" style="padding:0">
+      <div class="workspace is-reading has-comments" style="height:470px">
+        <main class="desk" aria-label="阅读区">
+          <div class="desk-bar">
+            <div class="desk-bar-l">
+              <button class="icobtn" type="button" aria-label="关闭阅读"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+            </div>
+            <div class="desk-bar-r">
+              <button class="icobtn" type="button" aria-label="编辑原文"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4"/></svg></button>
+            </div>
+          </div>
+
+          <div class="link-page" style="padding:30px 32px 60px">
+            <span class="link-kind">
+              <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 9h16 M7 7h.1"/></svg>
+              资讯<span class="kind-host">www.sxyicheng.tech</span>
+            </span>
+
+            <h1 class="link-title">个人门户</h1>
+
+            <a class="link-url" href="#">https://www.sxyicheng.tech/</a>
+
+            <div class="link-lead">
+              <div class="link-lead-label">简介<span class="anno-mark" style="margin-left:6px">1</span></div>
+              <p><span class="anno is-active">个人 Web 应用整合多功能设计，包括拼豆底图生成器和 MBTI 人格测试等实用内容。</span></p>
+            </div>
+
+            <div class="link-actions">
+              <a class="link-primary" href="#">打开原网页 ↗</a>
+              <button class="link-secondary" type="button">添加笔记</button>
+            </div>
+          </div>
+        </main>
+
+        <aside class="comments" aria-label="批注">
+          <div class="comments-head">
+            <span class="comments-title">批注</span>
+            <span class="comments-count">1</span>
+            <button class="comments-close" type="button" aria-label="收起批注栏">✕</button>
+          </div>
+          <div class="comments-list">
+            <div class="comment is-active">
+              <div class="comment-head">
+                <span class="comment-num">1</span>
+                <span class="comment-author">jc</span>
+                <span class="comment-time">今天 16:02</span>
+              </div>
+              <p class="comment-text">拼豆底图生成器这个有意思，回头试试。</p>
+              <p class="comment-quote">个人 Web 应用整合多功能设计，包括拼豆底图生成器……</p>
+              <div class="comment-acts">
+                <button type="button">编辑</button>
+                <button class="is-danger" type="button">删除</button>
+              </div>
+            </div>
+          </div>
+          <div class="comment-composer">
+            <div class="quote">选中简介里的文字后在此写下想法</div>
+            <textarea placeholder="写批注…"></textarea>
+            <div class="row">
+              <button class="btn" type="button">取消</button>
+              <span class="spacer"></span>
+              <button class="btn is-primary" type="button">添加批注</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 视频类：封面 + 简介 + 备注 ============ -->
+  <section class="doc-sec">
+    <h2>视频类收藏打开后的样子</h2>
+    <p class="lede">视频页把三件事摆在一屏里：<b>封面图</b>、<b>视频简介</b>、<b>备注</b>。封面在收录时抓取并保存到本机，离线也能看到；简介是可批注的正文；备注收在右侧那一栏里，和文章的做法完全一致。</p>
+
+    <div class="stage" style="padding:0">
+      <div class="workspace is-reading has-comments" style="height:560px">
+        <main class="desk" aria-label="阅读区">
+          <div class="desk-bar">
+            <div class="desk-bar-l">
+              <button class="icobtn" type="button" aria-label="关闭阅读"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+            </div>
+            <div class="desk-bar-r">
+              <button class="desk-note-btn is-on" type="button"><svg viewBox="0 0 24 24"><path d="M4 5h16v11l-5 4H4zM14 19.5v-4h5"/></svg>备注 <span>2</span></button>
+            </div>
+          </div>
+
+          <div class="link-page" style="padding:26px 28px 48px">
+            <span class="link-kind">
+              <svg viewBox="0 0 24 24"><path d="M3 5h18v14H3z M10 9l5 3-5 3z"/></svg>
+              视频<span class="kind-host">哔哩哔哩</span>
+            </span>
+
+            <h1 class="link-title" style="font-size:22px">15节Spring框架源码分析，看完没学会你找我【完整资源】！！！</h1>
+
+            <a class="link-url" href="#">https://www.bilibili.com/video/av71524381/</a>
+
+            <div class="link-cover is-fallback">
+              <span class="link-cover-play">
+                <svg viewBox="0 0 24 24"><path d="M10 8.5l5 3.5-5 3.5z"/></svg>
+              </span>
+              <span class="link-cover-host">哔哩哔哩</span>
+            </div>
+
+            <div class="link-lead">
+              <div class="link-lead-label">视频简介<span class="anno-mark" style="margin-left:6px">1</span></div>
+              <p><span class="anno is-active">Spring 框架源码分析课程共 14 条视频，涵盖源码分析入门、源码阅读基本姿势及高效阅读方式。</span></p>
+            </div>
+
+            <div class="link-actions">
+              <a class="link-primary" href="#">打开视频 ↗</a>
+              <button class="link-secondary" type="button">重新抓取简介</button>
+            </div>
+          </div>
+        </main>
+
+        <aside class="comments" aria-label="备注">
+          <div class="comments-head">
+            <span class="comments-title">备注</span>
+            <span class="comments-count">2</span>
+            <button class="comments-close" type="button" aria-label="收起备注栏">✕</button>
+          </div>
+          <div class="comments-list">
+            <div class="comment is-active">
+              <div class="comment-head">
+                <span class="comment-num">1</span>
+                <span class="comment-author">jc</span>
+                <span class="comment-time">今天 16:02</span>
+              </div>
+              <p class="comment-text">源码阅读基本姿势那几集先看，省时间。</p>
+              <p class="comment-quote">Spring 框架源码分析课程共 14 条视频……</p>
+              <div class="comment-acts">
+                <button type="button">编辑</button>
+                <button type="button">定位简介</button>
+                <button class="is-danger" type="button">删除</button>
+              </div>
+            </div>
+
+            <div class="comment">
+              <div class="comment-head">
+                <span class="comment-tag">笔记</span>
+                <span class="comment-author">jc</span>
+                <span class="comment-time">今天 16:10</span>
+              </div>
+              <p class="comment-text">存着周末看完，配套讲义在第 3 集简介里。</p>
+              <div class="comment-acts">
+                <button type="button">编辑</button>
+                <button class="is-danger" type="button">删除</button>
+              </div>
+            </div>
+          </div>
+          <div class="comment-composer">
+            <div class="quote">选中简介里的文字后在此写下想法</div>
+            <textarea placeholder="写备注…"></textarea>
+            <div class="row">
+              <button class="btn" type="button">取消</button>
+              <span class="spacer"></span>
+              <button class="btn is-primary" type="button">添加备注</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <p class="rule-note" style="margin-top:10px">视频页的右侧栏与文章页共用一套组件，标题按内容类型显示为「批注」或「备注」；封面图是<b>新增能力</b>，落地路径见 <code>06-link-types.html</code>。</p>
+  </section>
+
+  <!-- ============ 目录列表里的笔记入口 ============ -->
+  <section class="doc-sec">
+    <h2>目录列表里的笔记入口</h2>
+    <p class="lede">有批注的条目在列表里标出数量，不必打开阅读区才知道写过东西；「⋯」菜单里直接可以新增一条笔记。</p>
+
+    <div class="stage" style="padding:0; width:fit-content">
+      <div class="catalog" style="border-right:0;max-width:420px">
+        <div class="cat-head">
+          <div class="cat-title"><h1>首页</h1></div>
+          <div class="cat-tools">
+            <label class="search">
+              <span style="position:absolute;left:-9999px">搜索收藏</span>
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg>
+              <input type="search" placeholder="搜索收藏">
+            </label>
+            <button class="icobtn is-plain" type="button" aria-label="添加收藏">＋</button>
+            <button class="icobtn is-dots" type="button" aria-label="列表设置">
+              <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="cat-list">
+          <article class="entry is-current">
+            <button class="entry-title" type="button">X 上的 Addy Osmani: “Good writing, with or without an agent”</button>
+            <div class="entry-meta">
+              <svg class="kind" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6"/></svg>
+              <span class="entry-src">x.com</span>
+              <span class="entry-time">今天 14:32</span>
+            </div>
+            <p class="entry-sum">好文章是只有你能写的东西：你的视角、你的经历、你对某件事的热情。</p>
+            <div class="entry-foot">
+              <div class="chips"><span class="chip">AI学习</span><span class="chip">技术社区</span></div>
+              <div class="entry-acts">
+                <span class="entry-note"><svg viewBox="0 0 24 24"><path d="M4 5h16v11l-5 4H4zM14 19.5v-4h5"/></svg>3</span>
+                <button type="button" aria-label="在浏览器打开"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 12v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6"/></svg></button>
+                <button type="button" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg></button>
+                <span class="entry-menu">
+                  <button class="acts-dots" type="button" aria-label="更多操作">⋯</button>
+                  <div class="popover" style="top:26px; right:0; min-width:186px">
+                    <button type="button">新增笔记</button>
+                    <button type="button">编辑收藏</button>
+                    <hr>
+                    <button type="button">导出 Markdown</button>
+                    <button type="button">归档</button>
+                    <hr>
+                    <button class="is-danger" type="button">删除收藏</button>
+                  </div>
+                </span>
+              </div>
+            </div>
+          </article>
+
+          <article class="entry">
+            <button class="entry-title" type="button">15节Spring框架源码分析，看完没学会你找我【完整资源】</button>
+            <div class="entry-meta">
+              <svg class="kind" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M10 9l5 3-5 3z"/></svg>
+              <span class="entry-src">哔哩哔哩</span>
+              <span class="entry-time">今天 09:40</span>
+            </div>
+            <p class="entry-sum">Spring 框架源码分析课程共 14 条视频，涵盖源码分析入门、源码阅读基本姿势及高效阅读方式。</p>
+            <div class="entry-foot">
+              <div class="chips"><span class="chip">技术基础</span></div>
+              <div class="entry-acts">
+                <span class="entry-note"><svg viewBox="0 0 24 24"><path d="M4 5h16v11l-5 4H4zM14 19.5v-4h5"/></svg>1</span>
+                <button type="button" aria-label="在浏览器打开"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 12v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6"/></svg></button>
+                <button type="button" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg></button>
+                <button class="acts-dots" type="button" aria-label="更多操作">⋯</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 收录链接时直接写笔记 ============ -->
+  <section class="doc-sec">
+    <h2>收录链接时直接写笔记</h2>
+    <p class="lede">「新增笔记」不是新功能，而是把一直该有的入口放对位置：收录的时候人已经知道「为什么存它」，那一句就该写在收录表单里，而不是等到打开阅读区再补。</p>
+
+    <div class="stage" style="padding:26px">
+      <div class="dlg" role="dialog" style="margin:0 auto">
+        <div class="dlg-head">
+          <h2>添加收藏</h2>
+          <button class="dlg-close" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div class="dlg-body">
+          <div class="stack">
+            <div class="field">
+              <label>添加方式</label>
+              <div class="segmented">
+                <button type="button" class="is-on">收录链接</button>
+                <button type="button">手写文章</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="c7-url">网址</label>
+              <div style="display:flex;gap:8px">
+                <input class="input" id="c7-url" value="https://www.bilibili.com/video/av71524381/">
+                <button class="btn" type="button">解析网页</button>
+              </div>
+              <span class="hint">视频会一并抓取封面图，保存后离线也能看到。</span>
+            </div>
+            <div class="field">
+              <label for="c7-title">标题</label>
+              <input class="input" id="c7-title" value="15节Spring框架源码分析，看完没学会你找我">
+            </div>
+            <div class="field">
+              <label for="c7-note">笔记</label>
+              <textarea class="textarea" id="c7-note" rows="2" placeholder="为什么存它？一句话就行。">周末看完，配讲义在第 3 集简介里。</textarea>
+              <span class="hint">选填。存下来就是这条收藏的第一条备注。</span>
+            </div>
+            <div class="field">
+              <label>标签</label>
+              <div class="chip-picker">
+                <span class="chip is-on">技术基础</span>
+                <span class="chip">AI学习</span>
+                <span class="chip">技术社区</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="dlg-foot">
+          <span class="dlg-status">保存后可在列表中编辑</span>
+          <button class="btn" type="button">取消</button>
+          <button class="btn is-primary" type="button">保存收藏</button>
+        </div>
+      </div>
+    </div>
+    <p class="rule-note" style="margin-top:10px">这条笔记与之后的批注存在同一处，出现在右侧那一栏里；不锚定原文，标记为「笔记」。</p>
+  </section>
+
+  <!-- ============ 规则 ============ -->
+  <section class="doc-sec">
+    <h2>交互规则</h2>
+    <p>仅供个人使用，不提供回复、解决状态或协同功能。阅读区宽度不足时隐藏批注栏；鼠标悬停批注按钮可查看提示，拉宽窗口或调整栏宽后显示。</p>
+    <table class="spec-table">
+      <thead><tr><th style="width:26%">动作</th><th style="width:36%">现在</th><th style="width:38%">新版</th></tr></thead>
+      <tbody>
+        <tr><td>写批注</td><td>选中文字 → 右键 → 弹出一个模态对话框填写</td><td>选中文字 → 右键 → 右侧批注栏底部直接展开输入框，选中的原文显示在输入框上方</td></tr>
+        <tr><td>看批注</td><td>点击高亮文字，弹出小浮窗显示这一条</td><td>右侧栏一次性列出本文全部批注；正文只留编号锚点</td></tr>
+        <tr><td>批注之间跳转</td><td>无</td><td>点正文锚点跳到对应批注并高亮；点批注的「定位原文」跳回正文</td></tr>
+        <tr><td>链接型内容</td><td>不显示批注区，无法写批注</td><td>批注锚在简介上；「收录链接」时也能直接新增笔记</td></tr>
+        <tr><td>条目提示</td><td>列表看不出哪些条目写过批注</td><td>条目上标出批注数量，「⋯」菜单里可新增笔记</td></tr>
+        <tr><td>不锚定原文的笔记</td><td>和批注混在一起，都叫「阅读笔记」</td><td>侧栏里用「笔记」标签区分，不带引文块，不占编号</td></tr>
+        <tr><td>视频封面</td><td>没保存封面，页面上没有封面位</td><td>收录时抓取并保存封面，页面上 16:9 显示；抓不到就显示兜底封面位（播放键 + 平台名），不留空洞</td></tr>
+        <tr><td>收录时写笔记</td><td>收录表单里没有笔记字段</td><td>「添加收藏」对话框里加一个笔记字段，保存后成为第一条备注</td></tr>
+      </tbody>
+    </table>
+
+    <h3>这属于功能变更</h3>
+    <p class="lede">当前实现里 <code>isLinkOnly()</code> 为真时会直接跳过笔记加载，链接型内容没有批注区。开放它需要动到 Rust 侧的批注落点与前端的作用域判断，不只是换一层界面 —— 实施时要单独排期，不能当作纯样式替换。</p>
+    <p class="lede"><b>视频封面入库基础功能已完成</b>：收录或更新时尝试从页面元数据抓取封面，保存至本机并在阅读区显示；抓取失败显示兜底封面。站点未提供可访问的元数据时无法保证抓取成功。详见 <code>06-link-types.html</code>。</p>
+  </section>
+
+</div>
+
+</body>
+</html>

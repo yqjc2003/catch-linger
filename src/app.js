@@ -20,13 +20,23 @@ document.querySelectorAll('[data-resize]').forEach((edge) => edge.addEventListen
 initColumnResize(document.querySelector('.workspace'));
 
 const brand = document.querySelector('.brand-button');
+brand.addEventListener('mousedown', (event) => {
+  if (event.button === 0 && event.detail === 1) appWindow.startDragging();
+});
 const libraryToolbar = document.querySelector('.library-toolbar');
+for (const area of [libraryToolbar, document.querySelector('.reader-actions')]) {
+  area.addEventListener('mousedown', (event) => {
+    if (event.button !== 0 || event.target.closest('button, input, select, textarea, a, summary, details')) return;
+    if (event.detail === 2) appWindow.toggleMaximize();
+    else if (event.detail === 1) appWindow.startDragging();
+  });
+}
 new ResizeObserver(() => {
   libraryToolbar.style.setProperty('--brand-height', `${brand.getBoundingClientRect().height}px`);
 }).observe(brand);
 
 const libraryScroll = document.querySelector('#library-scroll');
-const searchDrawer = libraryScroll.querySelector('.search-drawer');
+const searchDrawer = document.querySelector('.search-drawer');
 let lastLibraryScrollTop = libraryScroll.scrollTop;
 let libraryScrollTimer;
 libraryScroll.addEventListener('scroll', () => {
@@ -152,6 +162,7 @@ let webdavRunning = false;
 let webdavTimer = null;
 let cloudSyncRunning = false;
 let cloudSyncTimer = null;
+let cloudRecoveryNeeded = false;
 let syncQueue = Promise.resolve();
 function enqueueSync(operation) {
   const result = syncQueue.then(operation, operation);
@@ -226,16 +237,39 @@ async function runCloudSync() {
   document.querySelector('#cloud-progress').removeAttribute('value');
   document.querySelector('#cloud-progress-percent').textContent = '';
   status.textContent = '正在比较本地和云端备份…';
-  try { status.textContent = await enqueueSync(() => invoke('baidu_upload_snapshot', { localStorage: snapshotLocalStorage(), mode: baiduMode.value })); }
-  catch (error) { const message = String(error); status.textContent = message.startsWith('同步失败：') ? message : `同步失败：${message}`; libraryMessage.textContent = status.textContent; }
+  try { status.textContent = await enqueueSync(() => invoke('baidu_upload_snapshot', { localStorage: snapshotLocalStorage(), mode: baiduMode.value })); cloudRecoveryNeeded = false; document.querySelector('#cloud-recovery').hidden = true; }
+  catch (error) { const message = String(error); cloudRecoveryNeeded = message.includes('云端数据库和时间文件不完整'); document.querySelector('#cloud-recovery').hidden = !cloudRecoveryNeeded; status.textContent = message.startsWith('同步失败：') ? message : `同步失败：${message}`; libraryMessage.textContent = status.textContent; }
   finally {
     cloudSyncRunning = false;
     button.disabled = !cloudSyncReady;
     document.querySelector('#cloud-progress-container').hidden = true;
-    if (enabled('baidu') && cloudSyncReady) {
+    if (enabled('baidu') && cloudSyncReady && !cloudRecoveryNeeded) {
       cloudSyncTimer = setTimeout(runCloudSync, 60 * 60 * 1000);
     }
   }
+}
+for (const choice of ['local', 'cloud']) {
+  document.querySelector(`#cloud-recover-${choice}`).addEventListener('click', async () => {
+    const prompt = choice === 'local'
+      ? '以本地数据为准修复云端同步？现有云端数据库会先归档保存。'
+      : '以云端数据为准恢复本地？将先校验云端数据库并备份当前本地数据。';
+    if (!window.confirm(prompt) || cloudSyncRunning) return;
+    cloudSyncRunning = true; clearTimeout(cloudSyncTimer); updateBackupProvider();
+    const status = document.querySelector('#cloud-auth-status');
+    const buttons = document.querySelectorAll('#cloud-recovery button');
+    buttons.forEach((button) => { button.disabled = true; });
+    document.querySelector('#cloud-progress-container').hidden = false;
+    try {
+      status.textContent = await enqueueSync(() => invoke('baidu_recover_incomplete_snapshot', { localStorage: snapshotLocalStorage(), choice }));
+      cloudRecoveryNeeded = false; document.querySelector('#cloud-recovery').hidden = true; libraryMessage.textContent = '';
+      await refresh();
+    } catch (error) { status.textContent = `恢复失败：${error}`; }
+    finally {
+      cloudSyncRunning = false; buttons.forEach((button) => { button.disabled = false; });
+      document.querySelector('#cloud-progress-container').hidden = true; updateBackupProvider();
+      if (!cloudRecoveryNeeded && enabled('baidu') && cloudSyncReady) cloudSyncTimer = setTimeout(runCloudSync, 60 * 60 * 1000);
+    }
+  });
 }
 window.__TAURI__.event.listen('baidu-authorization-result', (event) => {
   const status = document.querySelector('#cloud-auth-status');
@@ -475,8 +509,8 @@ function setTagsExpanded(expanded) {
   tagFilters.hidden = !expanded;
   try { localStorage.setItem('tags-dropdown-expanded', String(expanded)); } catch { /* 偏好无法保存时仍允许切换 */ }
 }
-let tagsExpanded = false;
-try { tagsExpanded = localStorage.getItem('tags-dropdown-expanded') === 'true'; } catch { /* 默认收起标签列表 */ }
+let tagsExpanded = true;
+try { tagsExpanded = localStorage.getItem('tags-dropdown-expanded') !== 'false'; } catch { /* 默认展开标签列表 */ }
 setTagsExpanded(tagsExpanded);
 tagToggle.addEventListener('click', () => setTagsExpanded(tagToggle.getAttribute('aria-expanded') !== 'true'));
 let editingItem = null;
@@ -712,6 +746,7 @@ document.querySelector('#open-reader-settings').addEventListener('click', () => 
   readerSettingsDialog.showModal();
 });
 document.querySelector('#close-reader-settings').addEventListener('click', () => readerSettingsDialog.close());
+document.querySelector('#finish-reader-settings').addEventListener('click', () => readerSettingsDialog.close());
 
 const modelSelect = document.querySelector('#ai-model-select');
 const manualModel = document.querySelector('#manual-model');
@@ -796,11 +831,15 @@ function setAddMode() {
   const note = form.elements.mode.value === 'note';
   document.querySelector('#link-fields').hidden = note;
   document.querySelector('#note-body-field').hidden = !note;
+  document.querySelector('#collection-note-field').hidden = note;
+  document.querySelectorAll('[data-add-mode]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.addMode === form.elements.mode.value)));
   form.elements.url.required = !note;
   form.elements.url.disabled = note;
   message.textContent = '';
 }
 form.elements.mode.addEventListener('change', setAddMode);
+document.querySelectorAll('[data-add-mode]').forEach((button) => button.addEventListener('click', () => { form.elements.mode.value = button.dataset.addMode; setAddMode(); }));
+setAddMode();
 const contentHints = {
   article: '将读取网页来判断类型。文章提取正文，其他网站只生成简介。',
   website: '已识别为网站，仅保存标题、链接和简介。',
@@ -964,6 +1003,11 @@ function noteTime(value) {
   const date = new Date(`${value.replace(' ', 'T')}Z`);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
+function collectionDate(value) {
+  const date = new Date(`${value.replace(' ', 'T')}Z`);
+  if (Number.isNaN(date.getTime())) return value;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
 function renderItems() {
   document.querySelector('#clear-tag-filters').hidden = selectedTags.length === 0 && !selectedUncategorized;
   document.querySelector('#count-unread').textContent = allItems.filter((item) => !item.archived).length;
@@ -1092,17 +1136,25 @@ function renderItems() {
       const address = document.createElement('span'); try { address.textContent = new URL(item.url).hostname; } catch { address.textContent = item.url; } address.title = item.url;
       url.append(icon, address);
     }
+    const date = document.createElement('span'); date.className = 'item-time'; date.textContent = collectionDate(item.created_at); url.append(date);
     const summary = document.createElement('p'); summary.textContent = item.summary;
     const footer = document.createElement('div'); footer.className = 'item-footer';
     const tags = document.createElement('div'); tags.className = 'item-tags';
     for (const name of item.tags.slice(0, 3)) {
-      const tag = document.createElement('span'); tag.className = 'item-tag'; tag.textContent = name; tag.title = name; tags.append(tag);
+      const tag = document.createElement('span'); tag.className = 'item-tag'; tag.classList.toggle('is-filtered', selectedTags.some((value) => value.toLowerCase() === name.toLowerCase())); tag.textContent = name; tag.title = name; tags.append(tag);
     }
     if (item.tags.length > 3) {
-      const more = document.createElement('span'); more.className = 'item-tags-more'; more.textContent = '…';
+      const more = document.createElement('span'); more.className = 'item-tags-more'; more.textContent = `+${item.tags.length - 3}`;
       more.title = item.tags.slice(3).join('、'); more.setAttribute('aria-label', `还有 ${item.tags.length - 3} 个标签：${more.title}`); tags.append(more);
     }
     const actions = document.createElement('div'); actions.className = 'item-actions';
+    if (item.note_count > 0) {
+      const count = document.createElement('span'); count.className = 'item-note-count';
+      count.setAttribute('role', 'img'); count.setAttribute('aria-label', `笔记，${item.note_count} 条`); count.title = `笔记 ${item.note_count} 条`;
+      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', 'M5 4.5h14v11l-5 4H5zM14 19.5v-4h5M8 8h8M8 11h7'); icon.append(path);
+      const number = document.createElement('span'); number.textContent = String(item.note_count); count.append(icon, number); actions.append(count);
+    }
     function actionButton(label, path, active = false) {
       const button = document.createElement('button'); button.type = 'button'; button.title = label; button.setAttribute('aria-label', label);
       if (active) button.classList.add('active');
@@ -1131,6 +1183,9 @@ function renderItems() {
     const more = document.createElement('details'); more.className = 'item-more';
     const summaryButton = document.createElement('summary'); summaryButton.setAttribute('aria-label', '更多收藏操作'); summaryButton.title = '更多收藏操作'; summaryButton.textContent = '⋯';
     const menu = document.createElement('div'); menu.className = 'item-more-menu';
+    const addNote = document.createElement('button'); addNote.type = 'button'; addNote.textContent = '新增笔记';
+    addNote.addEventListener('click', async () => { more.open = false; await openReader(item); if (currentItem?.id === item.id) { setNotesOpen(true); if (!readerNotesSection.hidden) document.querySelector('#note-input').focus(); } });
+    menu.append(addNote);
     for (const action of [archive, editTags, remove]) { action.append(document.createTextNode(action.title)); action.addEventListener('click', () => { more.open = false; }); menu.append(action); }
     more.append(summaryButton, menu); actions.append(more);
     footer.append(tags, actions);
@@ -1160,7 +1215,7 @@ form.addEventListener('submit', async (event) => {
     return;
   }
   const item = { url: data.get('url'), title: data.get('title'), summary: data.get('summary'), tags: data.get('tags').split(/[,，]/).map((tag) => tag.trim()).filter(Boolean), body: pendingBody, source_note: pendingSourceNote, images: pendingImages, source_incomplete: pendingSourceIncomplete, content_type: pendingContentType };
-  try { await invoke('save_item', { item }); form.reset(); setAddMode(); lastAnalyzedUrl = ''; pendingBody = ''; pendingSourceNote = ''; pendingImages = []; pendingSourceIncomplete = false; pendingContentType = null; classificationVersion++; await showContentKind(''); await refresh(); addDialog.close(); }
+  try { await invoke('save_item', { item, note: data.get('collectionNote') }); form.reset(); setAddMode(); lastAnalyzedUrl = ''; pendingBody = ''; pendingSourceNote = ''; pendingImages = []; pendingSourceIncomplete = false; pendingContentType = null; classificationVersion++; await showContentKind(''); await refresh(); addDialog.close(); }
   catch (error) { message.textContent = String(error); }
 });
 refreshSettings().catch((error) => { showSettingsFeedback('settings', String(error)); });
@@ -1182,6 +1237,7 @@ window.addEventListener('focus', () => { refresh().catch((error) => { libraryMes
 const reader = document.querySelector('#reader');
 const readerContent = document.querySelector('#reader-content');
 const readerPlaceholder = document.querySelector('#reader-placeholder');
+reader.insertBefore(document.querySelector('.reader-actions'), readerPlaceholder);
 const fullscreenButton = document.querySelector('#toggle-fullscreen');
 const readerStatus = document.querySelector('#reader-status');
 const readerNotice = document.querySelector('#reader-notice');
@@ -1253,6 +1309,24 @@ const readerEditorInput = document.querySelector('#reader-editor-input');
 const saveReaderEdit = document.querySelector('#save-reader-edit');
 const cancelReaderEdit = document.querySelector('#cancel-reader-edit');
 const readerNotesSection = document.querySelector('.notes-section');
+const toggleNotes = document.querySelector('#toggle-notes');
+const MIN_NOTES_READER_WIDTH = 700;
+let notesRequested = false;
+function syncNotesAvailability() {
+  const narrow = reader.clientWidth < MIN_NOTES_READER_WIDTH;
+  const open = notesRequested && !narrow;
+  readerNotesSection.hidden = !open;
+  toggleNotes.setAttribute('aria-expanded', String(open));
+  toggleNotes.title = narrow ? '拉宽阅读区以显示笔记' : '显示或隐藏笔记';
+}
+function setNotesOpen(open) { notesRequested = open; syncNotesAvailability(); }
+document.querySelector('#close-notes').addEventListener('click', () => setNotesOpen(false));
+new ResizeObserver(syncNotesAvailability).observe(reader);
+toggleNotes.addEventListener('click', () => {
+  if (reader.clientWidth < MIN_NOTES_READER_WIDTH) { setNotesOpen(true); return; }
+  setNotesOpen(!notesRequested);
+});
+function annotationRoot() { return isLinkOnly(currentItem) ? readerSummaryText : readerBody; }
 const readingEstimate = document.querySelector('#reading-estimate');
 const readerEmpty = document.querySelector('#reader-empty');
 const retryReaderContent = document.querySelector('#retry-reader-content');
@@ -1270,6 +1344,23 @@ const contextAnnotate = document.querySelector('#context-annotate');
 const annotationPopover = document.querySelector('#annotation-popover');
 const annotationPopoverContent = document.querySelector('#annotation-popover-content');
 let resolvedAnnotations = [];
+function layoutAnnotationMarkers() {
+  const pageRect = page.getBoundingClientRect();
+  let previousBottom = -Infinity;
+  page.querySelectorAll('.annotation-marker').forEach((marker) => {
+    const target = resolvedAnnotations.find((entry) => String(entry.note.id) === marker.dataset.noteId)?.target;
+    const rects = target?.range ? [...target.range.getClientRects()].filter((rect) => rect.width && rect.height) : [];
+    const rect = rects.at(-1) || target?.element?.getBoundingClientRect();
+    if (!rect || !rect.width) { marker.hidden = true; return; }
+    marker.hidden = false;
+    const top = Math.max(rect.top - pageRect.top, previousBottom + 3);
+    marker.style.left = '4px';
+    marker.style.top = `${top}px`;
+    previousBottom = top + 15;
+  });
+}
+window.addEventListener('resize', () => requestAnimationFrame(layoutAnnotationMarkers));
+new ResizeObserver(() => requestAnimationFrame(layoutAnnotationMarkers)).observe(page);
 let selectedAnchor = null;
 let editingAnnotation = null;
 let contextRange = null;
@@ -1298,7 +1389,7 @@ function setReaderEditing(editing) {
   if (editing) readerTitle.hidden = false;
   readerEditor.hidden = !editing;
   readerBody.hidden = editing || linkOnly;
-  readerNotesSection.hidden = editing || linkOnly;
+  if (editing) setNotesOpen(false);
   readerEmpty.hidden = editing || linkOnly || !!currentReaderData?.body.trim();
   editReaderButton.hidden = editing || linkOnly;
   refreshReaderContent.hidden = editing || !currentItem?.url;
@@ -1382,6 +1473,8 @@ function loadReaderPosition(item) {
   try { return JSON.parse(localStorage.getItem(positionKey(item)) || 'null'); } catch { return null; }
 }
 reader.addEventListener('scroll', () => {
+  const extent = reader.scrollHeight - reader.clientHeight;
+  document.querySelector('#reader-progress-fill').style.width = `${extent > 0 ? Math.min(100, reader.scrollTop / extent * 100) : 0}%`;
   scheduleReadingEstimate();
   if (!readerReady || restoringPosition) return;
   clearTimeout(positionTimer);
@@ -1416,10 +1509,10 @@ function showAnnotationPopover(notes, x, y) {
   annotationPopover.style.setProperty('--annotation-arrow-x', `${position.arrowX}px`);
   annotationPopover.dataset.placement = position.placement;
 }
-readerBody.addEventListener('contextmenu', (event) => {
+for (const root of [readerBody, readerSummaryText]) root.addEventListener('contextmenu', (event) => {
   const selection = window.getSelection();
   const image = event.target instanceof HTMLImageElement ? event.target : null;
-  const anchor = image ? imageAnchor(readerBody, image) : selectionAnchor(readerBody, selection);
+  const anchor = image ? imageAnchor(root, image) : selectionAnchor(root, selection);
   if (!anchor) { closeAnnotationMenu(); return; }
   event.preventDefault();
   closeAnnotationPopover();
@@ -1490,7 +1583,7 @@ function jumpToAnnotation(note) {
     document.querySelector('#notes').scrollIntoView({ block: 'start' });
     return;
   }
-  const target = findAnnotation(readerBody, note);
+  const target = findAnnotation(annotationRoot(), note);
   if (!target) { setReaderStatus('原文内容已变化，无法准确定位这条批注；批注内容仍然保留。'); return; }
   readerBody.querySelectorAll('.annotation-selected-image').forEach((image) => image.classList.remove('annotation-selected-image'));
   if (target.element) {
@@ -1517,22 +1610,33 @@ function applyReaderSettings() {
   page.style.setProperty('--reader-size', `${size.value}px`);
   page.style.setProperty('--reader-color', color.value);
   document.querySelector('#size-value').textContent = `${size.value} px`;
+  document.querySelectorAll('[data-reader-font]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.readerFont === font.value)));
+  document.querySelectorAll('[data-reader-theme]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.readerTheme === theme.value)));
+  document.querySelectorAll('[data-reader-color]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.readerColor === color.value)));
   localStorage.setItem('reader-settings', JSON.stringify({ font: font.value, size: size.value, color: color.value, theme: theme.value }));
   scheduleReadingEstimate();
 }
 [font, size, color, theme].forEach((control) => control.addEventListener('input', applyReaderSettings));
+document.querySelectorAll('[data-reader-font]').forEach((button) => button.addEventListener('click', () => { font.value = button.dataset.readerFont; applyReaderSettings(); }));
+document.querySelectorAll('[data-reader-theme]').forEach((button) => button.addEventListener('click', () => { theme.value = button.dataset.readerTheme; applyReaderSettings(); }));
+document.querySelectorAll('[data-reader-color]').forEach((button) => button.addEventListener('click', () => { color.value = button.dataset.readerColor; applyReaderSettings(); }));
 applyReaderSettings();
 function isLinkOnly(item) {
   return !!item?.url && ['website', 'repo', 'profile', 'video'].includes(item.content_type);
 }
 function showReaderKind(item) {
   const linkOnly = isLinkOnly(item);
-  openReaderLink.hidden = !linkOnly;
+  const kind = document.querySelector('#reader-kind');
+  kind.hidden = !linkOnly || item.content_type === 'video';
+  kind.textContent = ({video:'视频',website:'网站',repo:'代码仓库',profile:'主页'})[item.content_type] || '链接';
+  document.querySelector('#reader-link-actions').hidden = !linkOnly;
   openReaderLink.textContent = item.content_type === 'video' ? '打开视频 ↗' : '打开原网页 ↗';
-  readerSummary.hidden = !linkOnly;
-  readerSummaryText.textContent = linkOnly ? item.summary.trim() || '暂无简介' : '';
+  readerSummary.hidden = !linkOnly && !item.summary.trim();
+  readerSummary.classList.toggle('link-summary', linkOnly);
+  document.querySelector('#reading-page').classList.toggle('link-page', linkOnly);
+  readerSummaryText.textContent = item.summary.trim() || '暂无简介';
   readerBody.hidden = linkOnly;
-  readerNotesSection.hidden = linkOnly;
+
   editReaderButton.hidden = linkOnly;
   readerExport.hidden = linkOnly;
   if (linkOnly) readerExport.open = false;
@@ -1581,11 +1685,15 @@ async function openReader(item, annotation = null) {
   readerTitle.textContent = item.title;
   readerTitle.hidden = false;
   document.querySelector('#reader-context').hidden = true;
-  readerUrl.textContent = item.url;
+  const host = document.querySelector('#reader-host');
+  try { host.textContent = item.url ? new URL(item.url).hostname : ''; } catch { host.textContent = ''; }
+  document.querySelector('#reader-date').textContent = item.created_at ? noteTime(item.created_at) : '';
+  readerUrl.textContent = isLinkOnly(item) ? item.url : '在原站打开 ↗';
   document.querySelector('#reader-url-container').hidden = !item.url;
   if (item.url) readerUrl.href = item.url;
   else readerUrl.removeAttribute('href');
   showReaderKind(item);
+  document.querySelector('#video-cover').hidden = true;
   document.querySelector('#reader-empty p').textContent = !item.url ? '暂无正文，可通过“编辑收藏”填写文章内容。' : '暂无保存的正文，请通过标题下的链接访问原网页。';
   retryReaderContent.hidden = !item.url;
   readerBody.textContent = '正在读取正文……';
@@ -1594,7 +1702,9 @@ async function openReader(item, annotation = null) {
   showReaderFetchStatus(item);
   document.querySelector('#notes').replaceChildren();
   document.querySelector('#note-message').textContent = '';
-  if (!isLinkOnly(item)) refreshNotes(item.id).catch((error) => { document.querySelector('#note-message').textContent = String(error); });
+  setNotesOpen(false);
+  document.querySelector('#notes-count').textContent = '0';
+  toggleNotes.setAttribute('aria-label', '笔记，0 条');
   reader.scrollTop = 0;
   try {
     const result = await invoke('get_reader_item', { id: item.id });
@@ -1621,10 +1731,23 @@ async function showReaderContent(result, item, version, annotation = null) {
   showReaderFetchStatus(item);
   if (isLinkOnly(item)) {
     readerEmpty.hidden = true;
+    const cover = document.querySelector('#video-cover');
+    const coverImage = document.querySelector('#video-cover-image');
+    const fallback = document.querySelector('#video-cover-fallback');
+    cover.hidden = item.content_type !== 'video'; coverImage.hidden = true; fallback.hidden = false; coverImage.removeAttribute('src');
+    if (!cover.hidden && result.images?.length) {
+      try {
+        const data = await invoke('load_reader_image', { id: item.id, hash: result.images[0].hash });
+        if (version !== readerVersion) return;
+        coverImage.src = data; coverImage.hidden = false; fallback.hidden = true;
+      } catch { /* 使用兜底封面 */ }
+    }
+    await refreshNotes(item.id);
+    if (version === readerVersion && annotation) { setNotesOpen(true); jumpToAnnotation(annotation); }
     return;
   }
   readerEmpty.hidden = !!result.body.trim();
-  if (!result.body.trim()) { editReaderButton.disabled = !!readerFetches.get(item.id)?.loading; if (annotation) jumpToAnnotation(annotation); return; }
+  if (!result.body.trim()) { editReaderButton.disabled = !!readerFetches.get(item.id)?.loading; await refreshNotes(item.id); if (version === readerVersion && annotation) { setNotesOpen(true); jumpToAnnotation(annotation); } return; }
   readerBody.classList.toggle('wechat-article', /^https?:\/\/mp\.weixin\.qq\.com\//i.test(result.url));
   const html = await invoke('render_markdown', { body: result.body, images: result.images || [], url: result.url });
   if (version !== readerVersion) return;
@@ -1645,7 +1768,7 @@ async function showReaderContent(result, item, version, annotation = null) {
       restoringPosition = false;
       readerReady = true;
       editReaderButton.disabled = !!readerFetches.get(item.id)?.loading;
-      if (annotation) jumpToAnnotation(annotation);
+      if (annotation) { setNotesOpen(true); jumpToAnnotation(annotation); }
     });
   });
 }
@@ -1683,11 +1806,16 @@ async function retrieveReaderContent(force) {
 }
 retryReaderContent.addEventListener('click', () => retrieveReaderContent(false));
 refreshReaderContent.addEventListener('click', () => retrieveReaderContent(true));
-readerBody.addEventListener('click', async (event) => {
+for (const root of [readerBody, readerSummaryText]) root.addEventListener('click', async (event) => {
   const selection = window.getSelection();
   if (selection?.isCollapsed) {
     const notes = annotationsAtPoint(resolvedAnnotations, event.clientX, event.clientY, event.target);
-    if (notes.length) { event.preventDefault(); showAnnotationPopover(notes, event.clientX, event.clientY); return; }
+    if (notes.length) {
+      event.preventDefault();
+      setNotesOpen(true);
+      document.querySelector(`[data-note-id="${notes[0].id}"]`)?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
   }
   const link = event.target.closest('a');
   if (!link) return;
@@ -1755,20 +1883,33 @@ async function refreshNotes(itemId) {
   const notes = await invoke('list_reader_notes', { itemId });
   if (!currentItem || currentItem.id !== itemId || readerContent.hidden) return;
   const container = document.querySelector('#notes');
+  document.querySelector('#notes-count').textContent = String(notes.length);
+  toggleNotes.setAttribute('aria-label', `笔记，${notes.length} 条`);
+  document.querySelector('#sidebar-notes-count').textContent = String(notes.length);
   container.replaceChildren();
+  if (!notes.length) { const empty = document.createElement('p'); empty.className = 'notes-empty'; empty.textContent = '还没有笔记。选中正文添加批注，或在下方写下想法。'; container.append(empty); }
+  page.querySelectorAll('.annotation-marker').forEach((marker) => marker.remove());
   readerBody.querySelectorAll('.annotated-image').forEach((image) => image.classList.remove('annotated-image'));
   const ranges = [];
   resolvedAnnotations = [];
   for (const note of notes) {
-    const target = findAnnotation(readerBody, note);
+    const target = findAnnotation(annotationRoot(), note);
     if (target) resolvedAnnotations.push({ note, target });
     if (target?.range) ranges.push(target.range);
     if (target?.element) target.element.classList.add('annotated-image');
   }
   if (window.CSS?.highlights && window.Highlight) CSS.highlights.set('reader-annotations', new Highlight(...ranges));
+  let annotationNumber = 0;
   for (const note of notes) {
-    const row = document.createElement('div'); row.className = 'note';
+    const row = document.createElement('div'); row.className = 'note'; row.dataset.noteId = note.id;
+    if (!note.anchor_text) { const label = document.createElement('strong'); label.textContent = '笔记'; row.append(label); }
     if (note.anchor_text) {
+      const number = document.createElement('strong'); number.className = 'annotation-number'; number.textContent = String(++annotationNumber); row.append(number);
+      if (resolvedAnnotations.some((entry) => entry.note.id === note.id)) {
+        const marker = document.createElement('button'); marker.type = 'button'; marker.className = 'annotation-marker'; marker.dataset.noteId = note.id; marker.textContent = String(annotationNumber); marker.setAttribute('aria-label', `查看笔记 ${annotationNumber}`);
+        marker.addEventListener('click', () => { setNotesOpen(true); if (!readerNotesSection.hidden) row.scrollIntoView({ block: 'nearest' }); });
+        page.append(marker);
+      }
       const quote = document.createElement('button'); quote.type = 'button'; quote.className = 'note-quote'; quote.textContent = note.anchor_text;
       quote.title = '定位原文'; quote.addEventListener('click', () => jumpToAnnotation(note)); row.append(quote);
     }
@@ -1783,6 +1924,7 @@ async function refreshNotes(itemId) {
     });
     row.append(date, edit, remove); container.append(row);
   }
+  requestAnimationFrame(layoutAnnotationMarkers);
 }
 document.querySelector('#note-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1804,4 +1946,8 @@ readerUrl.addEventListener('click', async (event) => {
 openReaderLink.addEventListener('click', async () => {
   try { await invoke('open_original', { url: currentItem.url }); }
   catch (error) { setReaderStatus(error); }
+});
+document.querySelector('#reader-add-note').addEventListener('click', () => {
+  setNotesOpen(true);
+  if (!readerNotesSection.hidden) document.querySelector('#note-input').focus();
 });

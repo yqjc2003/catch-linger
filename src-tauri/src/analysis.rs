@@ -725,6 +725,7 @@ pub async fn source_from_page(page: crate::browser_capture::Page) -> Result<Sour
     );
     let mut source = web_source(&html, &page.url, Some(&page.text))?;
     archive_article_images(&mut source, &page.url).await;
+    archive_video_cover(&mut source, &html, &page.url).await;
     if page.incomplete {
         source.incomplete = true;
         source.warning = Some(format!(
@@ -733,6 +734,52 @@ pub async fn source_from_page(page: crate::browser_capture::Page) -> Result<Sour
         ));
     }
     Ok(source)
+}
+
+fn video_cover_url(html: &str) -> Option<String> {
+    let document = Html::parse_document(html);
+    let selector = Selector::parse("meta[property='og:image'], meta[name='twitter:image'], meta[property='twitter:image']").unwrap();
+    document.select(&selector).filter_map(|node| node.value().attr("content"))
+        .map(str::trim).find(|value| !value.is_empty()).map(str::to_owned)
+}
+
+fn bilibili_video_id(raw_url: &str) -> Option<(&'static str, String)> {
+    let url = Url::parse(raw_url).ok()?;
+    if content_kind::bilibili_page_kind(&url) != Some(ContentKind::Video) { return None; }
+    let id = url.path_segments()?.nth(1)?;
+    if id.len() == 12 && id.starts_with("BV") && id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        Some(("bvid", id.to_owned()))
+    } else if let Some(number) = id.strip_prefix("av").or_else(|| id.strip_prefix("AV")) {
+        (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then(|| ("aid", number.to_owned()))
+    } else { None }
+}
+
+async fn bilibili_api_cover(url: &str) -> Option<String> {
+    let (key, id) = bilibili_video_id(url)?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(12))
+        .redirect(reqwest::redirect::Policy::none()).user_agent(crate::USER_AGENT).build().ok()?;
+    let mut response = client.get("https://api.bilibili.com/x/web-interface/view")
+        .query(&[(key, id)]).header(reqwest::header::REFERER, "https://www.bilibili.com/")
+        .send().await.ok()?.error_for_status().ok()?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > 256 * 1024 { return None; }
+        bytes.extend_from_slice(&chunk);
+    }
+    let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    if json.get("code")?.as_i64()? != 0 { return None; }
+    let cover = json.get("data")?.get("pic")?.as_str()?.trim();
+    (!cover.is_empty()).then(|| cover.to_owned())
+}
+
+async fn archive_video_cover(source: &mut Source, html: &str, url: &str) {
+    if source.content_type != ContentKind::Video { return; }
+    if let Some(cover) = video_cover_url(html) {
+        if let Ok(image) = crate::assets::download_one(&cover, url).await { source.images = vec![image]; return; }
+    }
+    if let Some(cover) = bilibili_api_cover(url).await {
+        if let Ok(image) = crate::assets::download_one(&cover, url).await { source.images = vec![image]; }
+    }
 }
 
 async fn archive_article_images(source: &mut Source, url: &str) {
@@ -944,6 +991,7 @@ async fn fetch_source_http(raw_url: &str) -> Result<Source, String> {
         let (html, final_url) = fetch_html_with_url(raw_url, false).await?;
         let mut source = web_source(&html, &final_url, None)?;
         archive_article_images(&mut source, &final_url).await;
+        archive_video_cover(&mut source, &html, &final_url).await;
         return Ok(source);
     }
     if let Some(target) = content_kind::github_target(raw_url) {
@@ -999,6 +1047,7 @@ async fn fetch_source_http(raw_url: &str) -> Result<Source, String> {
     if Url::parse(&final_url).ok().as_ref().and_then(content_kind::bilibili_page_kind).is_some() {
         let mut source = web_source(&html, &final_url, None)?;
         archive_article_images(&mut source, &final_url).await;
+        archive_video_cover(&mut source, &html, &final_url).await;
         return Ok(source);
     }
     let (title, body) = extract_link_metadata(&html)?;
@@ -1008,15 +1057,9 @@ async fn fetch_source_http(raw_url: &str) -> Result<Source, String> {
         None
     };
     let incomplete = warning.is_some();
-    Ok(Source {
-        deleted: false,
-        title,
-        body,
-        content_type,
-        warning,
-        images: vec![],
-        incomplete,
-    })
+    let mut source = Source { deleted: false, title, body, content_type, warning, images: vec![], incomplete };
+    archive_video_cover(&mut source, &html, &final_url).await;
+    Ok(source)
 }
 
 fn build_ai_request(
@@ -1431,6 +1474,19 @@ pub async fn analyze_source(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bilibili_cover_api_accepts_video_identifiers_only() {
+        assert_eq!(super::bilibili_video_id("https://www.bilibili.com/video/BV1xf4y1J7eN?p=8"), Some(("bvid", "BV1xf4y1J7eN".into())));
+        assert_eq!(super::bilibili_video_id("https://www.bilibili.com/video/av71524381/"), Some(("aid", "71524381".into())));
+        assert_eq!(super::bilibili_video_id("https://bilibili.com.example.org/video/av123"), None);
+        assert_eq!(super::bilibili_video_id("https://www.bilibili.com/video/av123x"), None);
+    }
+    #[test]
+    fn video_cover_metadata_accepts_open_graph_and_twitter_images() {
+        assert_eq!(super::video_cover_url("<meta property='og:image' content=' //i0.hdslb.com/bfs/archive/cover.jpg '>").as_deref(), Some("//i0.hdslb.com/bfs/archive/cover.jpg"));
+        assert_eq!(super::video_cover_url("<meta name='twitter:image' content='https://example.com/cover.jpg'>").as_deref(), Some("https://example.com/cover.jpg"));
+        assert_eq!(super::video_cover_url("<meta property='og:image' content='  '>"), None);
+    }
     use super::*;
 
     #[test]

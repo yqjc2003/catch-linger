@@ -229,6 +229,18 @@ async fn download(mut url: Url, bilibili_page: bool) -> Result<(String, Vec<u8>)
     Err("图片跳转次数过多".into())
 }
 
+pub async fn download_one(source: &str, page_url: &str) -> Result<LocalImage, String> {
+    let base = Url::parse(page_url).map_err(|_| "网页地址无效")?;
+    let url = base.join(source).map_err(|_| "图片地址无效")?;
+    let bilibili = base.host_str().is_some_and(|host| host == "bilibili.com" || host.ends_with(".bilibili.com"));
+    let original = bilibili_original(&url);
+    let (mime, bytes) = match download(url.clone(), bilibili).await {
+        Ok(image) => image,
+        Err(error) => match original { Some(original) if bilibili => download(original, true).await?, _ => return Err(error) },
+    };
+    Ok(LocalImage { source: url.to_string(), mime, data: STANDARD.encode(bytes) })
+}
+
 fn image_sources(markdown: &str) -> Vec<String> {
     let mut sources = Vec::new();
     for event in Parser::new_ext(markdown, Options::ENABLE_TABLES) {

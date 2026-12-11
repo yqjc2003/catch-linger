@@ -1,5 +1,5 @@
 const STORAGE_KEY = 'column-widths';
-const DEFAULT_WIDTHS = { sidebar: 130, library: 380 };
+const DEFAULT_WIDTHS = { sidebar: 176, library: 400 };
 const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
 
 export function initColumnResize(workspace) {

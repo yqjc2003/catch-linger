@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PageHub · 设计稿 06 资讯类与视频类</title>
+<link rel="stylesheet" href="pagehub-ui.css">
+</head>
+<body style="background:#f7f8f4">
+<div style="padding:16px 24px;background:#eef3c6;color:#1f3738;font:14px/1.6 system-ui,sans-serif">实施状态：链接内容笔记和简介批注、窄窗口隐藏批注栏、列表新增笔记入口、视频封面基础抓取与兜底已完成。固定批注侧栏、编号双向跳转、收录时写笔记及整体视觉改版仍待实施。批注仅供个人使用，不需要回复或解决状态。详见 <a href="IMPLEMENTATION.md">实施说明</a>。</div>
+
+<div class="doc">
+
+  <div class="doc-head">
+    <p class="doc-kicker">PageHub · UI 设计稿 06</p>
+    <h1>资讯类与视频类</h1>
+    <p>这两类内容都没有可提取的正文。现在的界面把它们和文章塞进同一个阅读区，结果是一大片空白加一句「暂无保存的正文」。新版给它们单独一套页面骨架：<b>类型标记 → 标题 → 来源 → 封面图（视频类）→ 简介 → 一个明确的主操作</b>。简介成为页面里唯一被认真排版的正文，也是这类内容唯一可以写批注的地方；备注统一收在右侧批注栏里。</p>
+  </div>
+
+  <!-- ============ 两种阅读页 ============ -->
+  <section class="doc-sec" style="padding-top:40px">
+    <div class="stage-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch">
+
+      <!-- 资讯类 -->
+      <div>
+        <p class="stage-label">资讯类 · 门户页 / 站点首页</p>
+        <div class="stage" style="padding:0">
+          <div class="link-page" style="padding-top:34px">
+            <span class="link-kind">
+              <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 9h16 M7 7h.1"/></svg>
+              资讯<span class="kind-host">www.sxyicheng.tech</span>
+            </span>
+
+            <h1 class="link-title">个人门户</h1>
+
+            <a class="link-url" href="#">https://www.sxyicheng.tech/</a>
+
+            <div class="link-lead">
+              <div class="link-lead-label">简介</div>
+              <p>个人 Web 应用整合多功能设计，包括拼豆底图生成器和 MBTI 人格测试等实用内容。</p>
+            </div>
+
+            <div class="link-actions">
+              <a class="link-primary" href="#">打开原网页 ↗</a>
+              <button class="link-secondary" type="button">添加笔记</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 视频类 -->
+      <div>
+        <p class="stage-label">视频类 · B 站 / YouTube / Vimeo / 抖音</p>
+        <div class="stage" style="padding:0">
+          <div class="link-page" style="padding-top:34px">
+            <span class="link-kind">
+              <svg viewBox="0 0 24 24"><path d="M3 5h18v14H3z M10 9l5 3-5 3z"/></svg>
+              视频<span class="kind-host">哔哩哔哩</span>
+            </span>
+
+            <h1 class="link-title">15节Spring框架源码分析，看完没学会你找我【完整资源】！！！_哔哩哔哩_bilibili_bilibili</h1>
+
+            <a class="link-url" href="#">https://www.bilibili.com/video/av71524381/</a>
+
+            <div class="link-cover is-fallback">
+              <span class="link-cover-play">
+                <svg viewBox="0 0 24 24"><path d="M10 8.5l5 3.5-5 3.5z"/></svg>
+              </span>
+              <span class="link-cover-host">哔哩哔哩</span>
+            </div>
+            <p class="link-cover-cap">封面在收录时抓取并保存到本机，之后离线也能看到；抓不到时就是上面这样一块媒体位。</p>
+
+            <div class="link-lead">
+              <div class="link-lead-label">视频简介</div>
+              <p>Spring 框架源码分析课程共 14 条视频，涵盖源码分析入门、源码阅读基本姿势及高效阅读方式。</p>
+            </div>
+
+            <div class="link-actions">
+              <a class="link-primary" href="#">打开视频 ↗</a>
+              <button class="link-secondary" type="button">重新抓取简介</button>
+              <button class="link-secondary" type="button">添加笔记</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ============ 目录里的样子 ============ -->
+  <section class="doc-sec">
+    <h2>在目录列表里的样子</h2>
+    <p class="lede">列表条目保持同一套骨架，只换行首的类型图形和链接型条目的落款方式：资讯类落域名，视频类落平台名。</p>
+
+    <div class="stage" style="padding:0; width:fit-content">
+      <div class="catalog" style="border-right:0;max-width:420px">
+        <div class="cat-head">
+          <div class="cat-title"><h1>首页</h1></div>
+          <div class="cat-tools">
+            <label class="search">
+              <span style="position:absolute;left:-9999px">搜索收藏</span>
+              <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg>
+              <input type="search" placeholder="搜索收藏">
+            </label>
+            <button class="icobtn is-plain" type="button" aria-label="添加收藏">＋</button>
+            <button class="icobtn is-dots" type="button" aria-label="列表设置">
+              <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="cat-list">
+          <article class="entry is-current">
+            <button class="entry-title" type="button">15节Spring框架源码分析，看完没学会你找我【完整资源】！！！_哔哩哔哩_bilibili_bilibili</button>
+            <div class="entry-meta">
+              <svg class="kind" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M10 9l5 3-5 3z"/></svg>
+              <span class="entry-src">哔哩哔哩</span>
+              <span class="entry-time">今天 09:40</span>
+            </div>
+            <p class="entry-sum">Spring 框架源码分析课程共 14 条视频，涵盖源码分析入门、源码阅读基本姿势及高效阅读方式。</p>
+            <div class="entry-foot">
+              <div class="chips"><span class="chip">技术基础</span></div>
+              <div class="entry-acts">
+                <button type="button" aria-label="在浏览器打开"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 12v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6"/></svg></button>
+                <button type="button" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg></button>
+                <button class="acts-dots" type="button" aria-label="更多操作">⋯</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="entry">
+            <button class="entry-title" type="button">个人门户</button>
+            <div class="entry-meta">
+              <svg class="kind" viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 9h16 M7 7h.1"/></svg>
+              <span class="entry-src">www.sxyicheng.tech</span>
+              <span class="entry-time">昨天 22:40</span>
+            </div>
+            <p class="entry-sum">个人 Web 应用整合多功能设计，包括拼豆底图生成器和 MBTI 人格测试等实用内容。</p>
+            <div class="entry-foot">
+              <div class="chips"><span class="chip">生活娱乐</span><span class="chip">技术基础</span></div>
+              <div class="entry-acts">
+                <button type="button" aria-label="在浏览器打开"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 12v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6"/></svg></button>
+                <button type="button" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg></button>
+                <button class="acts-dots" type="button" aria-label="更多操作">⋯</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="entry">
+            <button class="entry-title" type="button">X 上的 lauren: “Automate Anything with Grok Bot” / X</button>
+            <div class="entry-meta">
+              <svg class="kind" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6"/></svg>
+              <span class="entry-src">x.com</span>
+              <span class="entry-time">今天 11:05</span>
+            </div>
+            <p class="entry-sum">文章讲述了如何通过自动化工具和明确目标来提升工作效率。</p>
+            <div class="entry-foot">
+              <div class="chips"><span class="chip">AI学习</span></div>
+              <div class="entry-acts">
+                <button type="button" aria-label="在浏览器打开"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 12v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6"/></svg></button>
+                <button type="button" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg></button>
+                <button class="acts-dots" type="button" aria-label="更多操作">⋯</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 说明 ============ -->
+  <section class="doc-sec">
+    <h2>设计说明</h2>
+
+    <h3>视频封面图：这是一项新增能力</h3>
+    <p class="lede"><b>已完成基础功能：</b>收录或更新视频时，尝试读取网页的封面元数据并下载入库；读取失败显示兜底封面。实际成功率取决于站点页面是否提供可访问的图片地址。</p>
+    <p class="lede"><b>新版：</b>收录视频时把封面抓下来存到本机，页面上显示 16:9 的封面图。<b>抓到就存、存了就显示</b>；抓不到时不留空洞，而是显示一块<b>兜底封面位</b>——同样 16:9、同样圆角，中间一个播放键和平台名，看起来像有意留的媒体位，而不是一张坏掉的图。</p>
+
+    <h4>落地路径（沿用现有图片流水线，不新增表）</h4>
+    <table class="spec-table">
+      <thead><tr><th style="width:26%">环节</th><th style="width:38%">现状</th><th>要改成</th></tr></thead>
+      <tbody>
+        <tr><td>封面来源</td><td>无</td><td>B 站取视频信息的 <code>pic</code>（<code>i0.hdslb.com/bfs/archive/…jpg</code>，必要时换 <code>@</code> 原图）；YouTube 取 <code>thumbnail</code>；其他站点回退到页面的 <code>og:image</code>。</td></tr>
+        <tr><td>下载</td><td><code>assets::archive(markdown, url)</code> 只从正文 Markdown 里找图；<code>assets::download</code> 是私有的</td><td>新增一个公开的「按 URL 下载单张图」入口（如 <code>assets::download_one(url)</code>），返回 <code>LocalImage</code>；封面不走 Markdown 解析。</td></tr>
+        <tr><td>入库</td><td><code>Source.images</code> → <code>Analysis.images</code> → <code>replace_images</code> → <code>image_refs</code> 表 + 本地文件</td><td>把封面放进 <code>Source.images</code> 的第一个元素，其余链路不动。<code>image_refs</code> 表不用改结构。</td></tr>
+        <tr><td>读取</td><td><code>ReaderItem.images</code> 已经带出 <code>ImageRef</code>（含 hash）</td><td>前端用 <code>load_reader_image(id, hash)</code> 取 data URL，<code>&lt;img&gt;</code> 直接显示。<b>注意</b>：<code>openReader()</code> 目前在正文为空时提前 <code>return</code>，链接型内容要在这之前先把封面渲染出来。</td></tr>
+        <tr><td>体积限制</td><td><code>MAX_IMAGE 2MB</code> / <code>MAX_TOTAL 8MB</code> / <code>MAX_IMAGES 24</code></td><td>沿用；封面建议先压到 640px 宽再入库，超限则放弃封面、其余流程照常（不报错、不中断收录）。</td></tr>
+      </tbody>
+    </table>
+
+    <h4>两种形态</h4>
+    <div class="stage-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+      <div>
+        <p class="stage-label">有封面</p>
+        <div class="stage" style="padding:20px">
+          <div class="link-cover is-on">
+            <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 180'%3E%3Crect width='320' height='180' fill='%23e7eae3'/%3E%3Crect y='112' width='320' height='68' fill='%23d9ded5'/%3E%3C/svg%3E" alt="视频封面">
+            <span class="link-cover-play"><svg viewBox="0 0 24 24"><path d="M10 8.5l5 3.5-5 3.5z"/></svg></span>
+          </div>
+        </div>
+        <p class="rule-note">16:9，铺满正文栏宽，圆角 14px；播放键压在封面正中，浅底 + 一圈发丝线。</p>
+      </div>
+      <div>
+        <p class="stage-label">没有封面 · 兜底形态</p>
+        <div class="stage" style="padding:20px">
+          <div class="link-cover is-fallback">
+            <span class="link-cover-play"><svg viewBox="0 0 24 24"><path d="M10 8.5l5 3.5-5 3.5z"/></svg></span>
+            <span class="link-cover-host">哔哩哔哩</span>
+          </div>
+        </div>
+        <p class="rule-note">同样是 16:9 的一块媒体位：浅底 + 发丝线 + 播放键 + 平台名。<b>不留空洞，也不写「暂无封面」。</b></p>
+      </div>
+    </div>
+
+    <h4>为什么这一块值得单独排期</h4>
+    <p class="lede">封面图是这一版里唯一需要动<b>抓取</b>的改动，其余都是界面。它不阻塞其它改动：先把界面和存储的口子留出来（<code>Source.images</code> 已有字段），抓取能力可以后补——抓不到封面时页面会退化成兜底封面位，不会坏。</p>
+    <p class="lede">类型标记里的平台名（B 站 / YouTube / Vimeo / 抖音）仍然由网址域名推导，不新增存储字段；<code>ContentKind::detect()</code> 已经在做同一套域名判断。</p>
+
+    <h3>三类内容的阅读页对照</h3>
+    <table class="spec-table">
+      <thead><tr><th style="width:16%">类型</th><th style="width:26%">保存了什么</th><th style="width:26%">阅读页形态</th><th style="width:32%">主要动作</th></tr></thead>
+      <tbody>
+        <tr><td>文字类（文章、笔记）</td><td>正文、简介、图片</td><td>长文页：标题 → 元信息 → 简介边注 → 正文</td><td>阅读、批注、导出</td></tr>
+        <tr><td>资讯类（门户页、站点）</td><td>标题、链接、简介</td><td>链接页：类型标记 → 标题 → 网址 → 简介 → 打开原网页</td><td>跳转原站、批注</td></tr>
+        <tr><td>视频类（B 站、YouTube 等）</td><td>标题、链接、视频简介、<b>封面图</b></td><td>链接页：类型标记 → 标题 → 网址 → <b>封面图</b> → 视频简介 → 打开视频</td><td>跳转原站观看、批注</td></tr>
+        <tr><td>代码库、主页</td><td>标题、链接、简介</td><td>复用链接页骨架，只换类型标记与文案</td><td>跳转原站、批注</td></tr>
+        <tr><td>GitHub 项目</td><td>README 正文、简介</td><td>按文字类处理，可离线读</td><td>阅读、批注、导出</td></tr>
+      </tbody>
+    </table>
+
+    <h3>链接型内容也能写批注</h3>
+    <p class="lede">当前实现里，链接型内容（资讯、视频、代码库、主页）<b>不显示阅读笔记区</b>——<code>isLinkOnly()</code> 为真时直接跳过笔记加载。对视频收藏来说，「记一句为什么值得看」是常见需求，所以新版把这条限制放开：<b>简介就是这类内容的正文，批注锚在简介上</b>，右侧栏的用法与文章完全一致。</p>
+    <p class="lede">另外两处入口：链接页主操作旁边加一个「添加笔记」；目录列表的「⋯」菜单里可以直接新增一条笔记，不必先打开阅读区。</p>
+    <p class="lede"><b>这是功能变更，不是界面变更。</b>放开它需要动到 Rust 侧的批注落点（当前笔记只在有正文时才落锚点位置）与前端 <code>isLinkOnly()</code> 的作用域判断，实施时要单独排期，不能当作纯样式替换。详见 <code>07-comments.html</code>。</p>
+  </section>
+
+</div>
+
+</body>
+</html>

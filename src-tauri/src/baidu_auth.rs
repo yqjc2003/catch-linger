@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::sync::Mutex;
+use std::{sync::Mutex, time::Duration};
 use tauri::{Emitter, Manager};
 
 // The session is deliberately ephemeral; an access token is a bearer credential.
@@ -567,6 +567,58 @@ async fn upload_images(
 }
 
 #[tauri::command]
+pub(crate) async fn baidu_recover_incomplete_snapshot(app: tauri::AppHandle, local_storage: std::collections::HashMap<String, String>, choice: String) -> Result<String, String> {
+    if choice != "local" && choice != "cloud" { return Err("请选择本地或云端数据".into()); }
+    let _sync = crate::CLOUD_SYNC_LOCK.lock().await;
+    let token = { let guard = SESSION.lock().map_err(|_| "无法读取授权状态")?; guard.as_ref().and_then(|s| s.access_token.clone()).ok_or("请先完成百度网盘授权")? };
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(300)).build().map_err(|_| "无法启动网络连接")?;
+    let download_client = reqwest::Client::new();
+    let old_db = find_cloud_file(&client, &token, CLOUD_PATH).await?;
+    let old_clock = find_cloud_file(&client, &token, CLOCK_PATH).await?;
+    if old_db.is_some() == old_clock.is_some() { return Err("当前 PageHub 云端文件不是缺少一项的状态，请重新同步或检查旧版目录中的文件".into()); }
+    if choice == "cloud" && old_db.is_none() { return Err("云端数据库不存在，无法以云端为准；请使用本地数据或先找回云端数据库".into()); }
+    let dir = crate::data_dir(&app)?;
+    let temp = dir.join(format!(".recovery-{}.db", uuid::Uuid::new_v4()));
+    let result = async {
+        let observer = crate::database(&app)?;
+        let version = crate::database_version(&observer).map_err(|e| e.to_string())?;
+        let timestamp;
+        if choice == "local" {
+            report_progress(&app, "正在准备本地快照", None);
+            observer.execute("VACUUM INTO ?1", [temp.to_string_lossy().as_ref()]).map_err(|e| format!("创建本地快照失败：{e}"))?;
+            timestamp = snapshot_time(&temp)?;
+            crate::save_sync_backup(&app, &local_storage, Some(&temp))?;
+            upload_images(Some(&app), &dir, &client, &token, &temp, FILE_API, UPLOAD_API).await?;
+        } else {
+            report_progress(&app, "正在下载并校验云端数据库", None);
+            let bytes = download_cloud(&download_client, &token, old_db.as_ref().ok_or("云端数据库不存在")?, Some(&app)).await?;
+            std::fs::write(&temp, bytes).map_err(|_| "无法保存云端临时数据库")?;
+            timestamp = snapshot_time(&temp)?;
+            crate::save_sync_backup(&app, &local_storage, None)?;
+        }
+        if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("恢复期间本地数据发生变化，请重试".into()); }
+        if find_cloud_file(&client, &token, CLOUD_PATH).await? != old_db || find_cloud_file(&client, &token, CLOCK_PATH).await? != old_clock { return Err("恢复期间云端文件发生变化，请重试".into()); }
+        let bytes = std::fs::read(&temp).map_err(|_| "无法读取恢复快照")?;
+        let old_time = old_db.as_ref().map(|f| f.server_mtime.saturating_mul(1000));
+        publish_cloud_snapshot(&app, &client, &token, &bytes, timestamp, old_time, old_db.as_ref(), old_clock.as_ref()).await?;
+        if choice == "cloud" {
+            if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("云端文件已修复，但本地数据发生变化；未覆盖本地，请重新同步".into()); }
+            let staged = crate::image_store::prepare_restore(&temp, &dir)?;
+            if crate::database_version(&observer).map_err(|e| e.to_string())? != version { return Err("云端文件已修复，但本地数据发生变化；未覆盖本地，请重新同步".into()); }
+            let mut target = crate::database(&app)?;
+            let backup = rusqlite::backup::Backup::new(&staged, &mut target).map_err(|e| format!("无法恢复云端数据库：{e}"))?;
+            backup.run_to_completion(128, Duration::from_millis(50), None).map_err(|e| format!("恢复云端数据库失败：{e}"))?;
+            drop(backup);
+            let _ = std::fs::write(dir.join("image-provider"), "baidu");
+            let _ = app.emit("collection-changed", ());
+        }
+        Ok(if choice == "local" && old_db.is_some() { "已以本地数据修复云端同步文件，原云端数据库已保留备份。" } else if choice == "local" { "已以本地数据修复云端同步文件。" } else { "已校验并恢复云端数据库，同步文件已修复；恢复前的本地数据已备份。" }.to_string())
+    }.await;
+    let _ = std::fs::remove_file(&temp);
+    result
+}
+
+#[tauri::command]
 pub(crate) async fn baidu_upload_snapshot(app: tauri::AppHandle, local_storage: std::collections::HashMap<String, String>, mode: String) -> Result<String, String> {
     let _sync = crate::CLOUD_SYNC_LOCK.lock().await;
     report_progress(&app, "正在比较本地和云端备份", None);
@@ -822,6 +874,27 @@ mod cloud_publication_tests {
             assert!(!cloud.files.keys().any(|path| path.ends_with(".tmp") || path.contains("pending-")));
             assert_eq!(parse_remote_clock(&cloud.files[CLOCK_PATH].bytes, &cloud.files[CLOUD_PATH].file).unwrap(), timestamp + 1000);
             server.abort();
+        });
+    }
+
+    #[test]
+    fn repairs_incomplete_pairs_without_discarding_existing_database() {
+        tauri::async_runtime::block_on(async {
+            for database_exists in [true, false] {
+                let mut initial = FakeCloud { next_id: 100, ..Default::default() };
+                if database_exists { initial.files.insert(CLOUD_PATH.into(), entry(1, b"old database")); }
+                else { initial.files.insert(CLOCK_PATH.into(), entry(2, b"old clock")); }
+                let old_db = initial.files.get(CLOUD_PATH).map(|entry| entry.file.clone());
+                let old_clock = initial.files.get(CLOCK_PATH).map(|entry| entry.file.clone());
+                let state = Arc::new(Mutex::new(initial));
+                let (file_api, upload_api, server) = fake_server(state.clone()).await;
+                publish_cloud_snapshot_at(None, &reqwest::Client::new(), "test", b"recovered database", 1_700_000_124_000, old_db.as_ref().map(|file| file.server_mtime * 1000), old_db.as_ref(), old_clock.as_ref(), &file_api, &upload_api).await.unwrap();
+                let cloud = state.lock().unwrap();
+                assert_eq!(cloud.files[CLOUD_PATH].bytes, b"recovered database");
+                assert_eq!(parse_remote_clock(&cloud.files[CLOCK_PATH].bytes, &cloud.files[CLOUD_PATH].file).unwrap(), 1_700_000_124_000);
+                if database_exists { assert!(cloud.files.values().any(|entry| entry.bytes == b"old database")); }
+                server.abort();
+            }
         });
     }
 

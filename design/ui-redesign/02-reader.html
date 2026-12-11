@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PageHub · 设计稿 02 专注阅读</title>
+<link rel="stylesheet" href="pagehub-ui.css">
+</head>
+<body>
+
+<div class="workspace is-reading">
+
+  <main class="desk" aria-label="阅读区">
+    <div class="desk-progress"><span style="width:38%"></span></div>
+
+    <div class="desk-bar">
+      <div class="desk-bar-l">
+        <button class="icobtn" type="button" aria-label="退出专注阅读"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+        <button class="icobtn" type="button" aria-label="打开目录"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      </div>
+      <div class="desk-bar-r" style="position:relative">
+        <button class="icobtn" type="button" aria-label="编辑原文"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4"/></svg></button>
+        <button class="desk-note-btn" type="button"><svg viewBox="0 0 24 24"><path d="M4 5h16v11l-5 4H4zM14 19.5v-4h5"/></svg>批注 <span>3</span></button>
+        <button class="icobtn" type="button" aria-label="收起阅读区"><svg viewBox="0 0 24 24"><path d="M4 10h6V4m0 6L4 4m16 10h-6v6m0-6 6 6"/></svg></button>
+        <button class="icobtn is-dots" type="button" aria-label="更多阅读操作"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+
+        <div class="popover" style="top:38px; right:0; min-width:196px">
+          <div class="popover-label">整理</div>
+          <button type="button">喜欢<span class="tick">✓</span></button>
+          <button type="button">归档</button>
+          <hr>
+          <div class="popover-label">输出</div>
+          <button type="button">导出 Markdown</button>
+          <button type="button">导出 PDF</button>
+          <button type="button">重新抓取正文</button>
+          <hr>
+          <button class="is-danger" type="button">删除收藏</button>
+        </div>
+
+        <div class="win-group">
+          <button class="wbtn" type="button" aria-label="最小化"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
+          <button class="wbtn" type="button" aria-label="最大化"><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button>
+          <button class="wbtn is-close" type="button" aria-label="关闭"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <article class="page">
+      <h1 class="page-title">X 上的 Addy Osmani: “Good writing, with or without an agent” / X</h1>
+      <div class="page-meta">
+        <span class="m-src">Addy Osmani</span>
+        <span class="m-src">@addyosmani</span>
+        <span>114 万次浏览</span>
+        <span>2026 年 7 月 12 日</span>
+        <a class="m-link" href="#">在原站打开 ↗</a>
+      </div>
+
+      <section class="page-lead">
+        <span class="page-lead-label">简介</span>
+        <p>好文章是只有你能写的东西：你的视角、你的经历、你对某件事的热情。Agent 可以替你写出通顺的句子，却替不了那个判断。</p>
+      </section>
+
+      <div class="page-body">
+        <p>Good writing is something only you can write: your perspective, your experiences, your passion for something. If you want to write well, the secret is to have something to say — and to say it in a way only you could.</p>
+
+        <p>Every writer knows the feeling of sitting down at a blank page. The cursor blinks, and for a moment everything you wanted to say feels like it belongs to someone else.</p>
+
+        <blockquote>Agent 能把「写得像样」这件事做到八九十分，但最后那一分永远来自你自己。</blockquote>
+
+        <h2>为什么 AI 写出来的文章总差一口气</h2>
+        <p>差的不是措辞，是立场。一篇没有立场的文章，读起来像一份正确但无用说明书：信息都在，但读者拿不走任何东西。</p>
+        <p>当工具替你想「应该说什么」，你也就把唯一不可替代的部分交了出去。</p>
+
+        <h3>把 AI 放在它该在的位置</h3>
+        <ul>
+          <li>让它整理你已经说出口的东西，而不是替你开口。</li>
+          <li>让它挑出结构问题，而不是替你决定结构。</li>
+          <li>让它把粗糙的第一稿变成可读的稿子，把最后一稿留给自己。</li>
+        </ul>
+
+        <p>换句话说，工具做得越好，你越应该把注意力挪回自己身上——那里才有别人拿不走的东西。</p>
+
+        <h2>写作是一种稀缺资源</h2>
+        <p>当任何人都能在几秒钟内得到一篇通顺的文章，唯一还能区分作者与作者的，就只剩下他实际经历过什么、想要什么、以及愿意为什么承担代价。</p>
+
+        <pre><code>// 好文章的三个来源，都不在模型里
+const sources = [
+  '你亲自做过、并且踩过坑的事',
+  '你放弃了某个方案的理由',
+  '你愿意为之反复修改的那句话',
+]</code></pre>
+
+        <p>这三样东西，恰恰是 Agent 最难替你生成的部分——因为它们要求你先有。</p>
+      </div>
+    </article>
+
+    <footer class="desk-foot">
+      <span>共 12,059 字</span>
+      <span class="desk-foot-sep">剩余约 14 分钟</span>
+    </footer>
+  </main>
+</div>
+
+</body>
+</html>

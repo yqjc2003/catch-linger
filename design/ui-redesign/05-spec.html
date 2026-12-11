@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PageHub · 设计稿 05 设计规范</title>
+<link rel="stylesheet" href="pagehub-ui.css">
+</head>
+<body style="background:#f7f8f4">
+<div style="padding:16px 24px;background:#eef3c6;color:#1f3738;font:14px/1.6 system-ui,sans-serif">实施状态：链接内容笔记和简介批注、窄窗口隐藏批注栏、列表新增笔记入口、视频封面基础抓取与兜底已完成。固定批注侧栏、编号双向跳转、收录时写笔记及整体视觉改版仍待实施。批注仅供个人使用，不需要回复或解决状态。详见 <a href="IMPLEMENTATION.md">实施说明</a>。</div>
+
+<div class="doc">
+
+  <div class="doc-head">
+    <p class="doc-kicker">PageHub · UI 设计稿 05</p>
+    <h1>静墨 · 设计规范</h1>
+    <p>PageHub 是一件长间用的工具：每天打开、随手收录、安静读完。所以新版不做「视觉升级」，而是把信息层级重新理一遍——用发丝线分段，用字号分层，用一条墨线标记「你在这里」，其余一律留白。界面里只保留两种颜色：墨色与青柠。</p>
+  </div>
+
+  <!-- ============ 1 方向 ============ -->
+  <section class="doc-sec">
+    <h2>一、四条原则</h2>
+    <p class="lede">这一版只改一件事：让 247 条收藏在列表里仍然「可扫读」，让一篇文章在阅读区仍然「可久读」。其余都是为这两件事服务的。</p>
+
+    <div class="compare" style="margin-bottom:26px">
+      <div class="compare-col">
+        <h4>原则</h4>
+        <ul>
+          <li><b>结构代替色块。</b>选中态不再靠填色区分，而是一条 3px 圆头墨线；层级靠字号和发丝线，不靠彩色底。</li>
+          <li><b>边界要软。</b>发丝线压到 #E3E7E0 这样的浅度，矩形一律带圆角（5 / 9 / 14px 三档），不用墨色硬描边，也不用直角。</li>
+          <li><b>空白是功能。</b>目录栏每条只留标题、来源、摘要两行、标签，把 850px 的正文宽度留给真正的阅读。</li>
+          <li><b>一次只强调一件事。</b>全界面只有青柠一种强调色，只用于三处：阅读进度、当前标签筛选、开关滑块。</li>
+        </ul>
+      </div>
+      <div class="compare-col">
+        <h4>刻意不做</h4>
+        <ul>
+          <li><b>不做卡片圆角 + 阴影的「SaaS 卡片墙」。</b></li>
+          <li><b>不做独立标题栏。</b>索栏顶部已经是品牌位，目录栏顶部已经是当前位置，再加一条标题栏只是重复。</li>
+          <li>不做渐变、彩色光晕、网格背景、逐条淡入的装饰动效。</li>
+          <li>不做灰底彩色标签块——标签是文字，不是控件。</li>
+          <li>不把图标按钮做成实心圆钮，避免和正文抢注意力。</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>版式骨架</h3>
+    <div class="wf">
+      <div class="wf-app">
+        <nav class="rail">
+          <div class="rail-brand">
+            <span class="rail-name">PageHub</span>
+            <span class="rail-slogan">All You Need Is Calm.</span>
+          </div>
+          <div class="rail-group">
+            <button class="rail-item is-current" type="button">
+              <svg class="rail-ico" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M9.5 19.5v-6h5v6"/></svg>
+              <span class="rail-label">首页</span><span class="rail-count">247</span>
+            </button>
+            <button class="rail-item" type="button">
+              <svg class="rail-ico" viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg>
+              <span class="rail-label">喜欢</span><span class="rail-count">5</span>
+            </button>
+            <button class="rail-item" type="button">
+              <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h16v4H4zM5.5 9v10h13V9M9 13h6"/></svg>
+              <span class="rail-label">归档</span><span class="rail-count">6</span>
+            </button>
+            <button class="rail-item" type="button">
+              <svg class="rail-ico" viewBox="0 0 24 24"><path d="M5 4.5h14v11l-5 4H5zM14 19.5v-4h5M8 8h8M8 11h7"/></svg>
+              <span class="rail-label">笔记</span><span class="rail-count">1</span>
+            </button>
+          </div>
+          <div class="rail-section">
+            <div class="rail-head"><span class="rail-head-label">标签</span></div>
+            <div class="rail-tags">
+              <button class="rail-tag is-current" type="button">
+                <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+                <span class="rail-label">技术社区</span><span class="rail-count">12</span>
+              </button>
+              <button class="rail-tag" type="button">
+                <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+                <span class="rail-label">开源项目</span><span class="rail-count">101</span>
+              </button>
+              <button class="rail-tag" type="button">
+                <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+                <span class="rail-label">AI学习</span><span class="rail-count">19</span>
+              </button>
+            </div>
+          </div>
+        </nav>
+
+        <section class="catalog">
+          <div class="cat-head">
+            <div class="cat-title"><h1>技术社区</h1></div>
+            <div class="cat-tools">
+              <label class="search">
+                <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg>
+                <input type="search" placeholder="搜索收藏">
+              </label>
+              <button class="icobtn is-plain" type="button">＋</button>
+            </div>
+          </div>
+          <div class="cat-list">
+            <article class="entry is-current">
+              <button class="entry-title" type="button">X 上的 Addy Osmani: “Good writing, with or without an agent”</button>
+              <div class="entry-meta"><span class="entry-src">x.com</span><span class="entry-time">今天 14:32</span></div>
+              <p class="entry-sum">好文章是只有你能写的东西：你的视角、你的经历、你对某件事的热情。</p>
+              <div class="entry-foot">
+                <div class="chips"><span class="chip is-on">技术社区</span><span class="chip">AI学习</span></div>
+              </div>
+            </article>
+            <article class="entry">
+              <button class="entry-title" type="button">Self-Hosted Apps and Alternatives</button>
+              <div class="entry-meta"><span class="entry-src">selfh.st</span><span class="entry-time">7 月 9 日</span></div>
+              <p class="entry-sum">自托管应用与替代品目录，用于探索流行软件和服务的替代方案。</p>
+              <div class="entry-foot">
+                <div class="chips"><span class="chip is-on">技术社区</span><span class="chip">开源项目</span></div>
+              </div>
+            </article>
+            <article class="entry">
+              <button class="entry-title" type="button">X 上的 lauren: “Automate Anything with Grok Bot”</button>
+              <div class="entry-meta"><span class="entry-src">x.com</span><span class="entry-time">今天 11:05</span></div>
+              <p class="entry-sum">如何通过自动化工具和明确目标来提升工作效率。</p>
+              <div class="entry-foot">
+                <div class="chips"><span class="chip is-on">技术社区</span></div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <main class="desk">
+          <div class="desk-progress"><span style="width:38%"></span></div>
+          <div class="desk-bar">
+            <div class="desk-bar-l">
+              <button class="icobtn" type="button"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+              <button class="icobtn" type="button"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+            </div>
+            <div class="desk-bar-r">
+              <button class="icobtn" type="button"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4"/></svg></button>
+              <button class="icobtn" type="button"><svg viewBox="0 0 24 24"><path d="M8 4H4v4M4 4l6 6M16 20h4v-4m0 4-6-6"/></svg></button>
+              <span class="win-group">
+                <span class="wbtn"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></span>
+                <span class="wbtn"><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></svg></span>
+                <span class="wbtn is-close"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></span>
+              </span>
+            </div>
+          </div>
+          <article class="page">
+            <h1 class="page-title">Good writing, with or without an agent</h1>
+            <div class="page-meta">
+              <span class="m-src">Addy Osmani</span><span>114 万次浏览</span><span>2026 年 7 月 12 日</span>
+            </div>
+            <section class="page-lead">
+              <span class="page-lead-label">简介</span>
+              <p>好文章是只有你能写的东西：你的视角、你的经历、你对某件事的热情。</p>
+            </section>
+            <div class="page-body">
+              <p>Good writing is something only you can write: your perspective, your experiences, your passion for something.</p>
+            </div>
+          </article>
+        </main>
+      </div>
+    </div>
+    <p class="rule-note" style="margin-top:10px">索引栏 176px（可拖拽）　·　目录栏 400px（可拖拽）　·　阅读区自适应，正文栏宽 700px</p>
+  </section>
+
+  <!-- ============ 2 色彩 ============ -->
+  <section class="doc-sec">
+    <h2>二、色彩</h2>
+    <p class="lede">底色不用米白也不用纯灰，取「纸」的微冷白 #FCFCFA，比当前应用的纯白 #FFF 略降一档，长时间读不刺眼。墨色沿用落地页的深青 #1F3738，把应用与官网统一到同一套品牌色上。青柠 #E0E9A9 是落地页已有的强调色，这里把它收窄到三个具体用途，不再到处铺。</p>
+
+    <h3>表面与底</h3>
+    <div class="swatch-grid">
+      <div class="swatch-card"><div class="chip-color" style="background:#fcfcf9"></div><div class="meta"><strong>纸 paper</strong><code>--paper #FCFCFA</code><span>主画布、阅读区、对话框</span></div></div>
+      <div class="swatch-card"><div class="chip-color" style="background:#f1f3ed"></div><div class="meta"><strong>带 band</strong><code>--band #F3F5F0</code><span>索引栏底色</span></div></div>
+      <div class="swatch-card"><div class="chip-color" style="background:#eceee8"></div><div class="meta"><strong>凹 inset</strong><code>--inset #EFF1EC</code><span>输入框、代码块、悬停底</span></div></div>
+      <div class="swatch-card"><div class="chip-color" style="background:#d9ded8"></div><div class="meta"><strong>线 rule</strong><code>--rule #E3E7E0</code><span>标准发丝线（刻意很浅）</span></div></div>
+      <div class="swatch-card"><div class="chip-color" style="background:#e8ece6"></div><div class="meta"><strong>淡线 rule-2</strong><code>--rule-2 #EEF0EC</code><span>条目之间的分隔线</span></div></div>
+    </div>
+
+    <h3>墨色层级</h3>
+    <div class="swatch-grid">
+      <div class="swatch-card"><div class="chip-color" style="background:#1f3738"></div><div class="meta"><strong>墨 ink</strong><code>--ink #1F3738</code><span>标题、正文、当前项标记线</span></div></div>
+      <div class="swatch-card"><div class="chip-color" style="background:#475653"></div><div class="meta"><strong>次墨 ink-2</strong><code>--ink-2 #475653</code><span>摘要、导航项、次级按钮</span></div></div>
+      <div class="swatch-card"><div class="chip-color" style="background:#6e7c77"></div><div class="meta"><strong>淡墨 ink-3</strong><code>--ink-3 #6E7C77</code><span>来源域名、时间、说明文字</span></div></div>
+      <div class="swatch-card"><div class="chip-color" style="background:#97a19c"></div><div class="meta"><strong>影墨 ink-4</strong><code>--ink-4 #9AA49F</code><span>占位符、装饰性数字</span></div></div>
+    </div>
+
+    <h3>强调色（仅三处）</h3>
+    <div class="swatch-grid">
+      <div class="swatch-card"><div class="chip-color" style="background:#e0e9a9"></div><div class="meta"><strong>青柠 lime</strong><code>--lime #E0E9A9</code><span>阅读进度线、当前筛选标签、开关滑块</span></div></div>
+      <div class="swatch-card"><div class="chip-color" style="background:#eef3c6"></div><div class="meta"><strong>浅青柠 lime-2</strong><code>--lime-2 #EEF3C6</code><span>选中标签的底色</span></div></div>
+      <div class="swatch-card"><div class="chip-color" style="background:#a6473c"></div><div class="meta"><strong>危险 danger</strong><code>--danger #A6473C</code><span>删除操作，仅在菜单与确认处出现</span></div></div>
+    </div>
+  </section>
+
+  <!-- ============ 3 字体 ============ -->
+  <section class="doc-sec">
+    <h2>三、字体与尺度</h2>
+    <p class="lede">界面使用系统无衬线字体；阅读与标题优先使用 Georgia 和 Noto Serif SC，字体不可用时回退到操作系统默认衬线字体。</p>
+
+    <div class="type-row">
+      <div class="spec">文章标题 · Georgia / Noto Serif SC 500<code>28px / 1.38</code><code>--measure 700px</code></div>
+      <div style="font:500 28px/1.38 var(--serif)">X 上的 Addy Osmani: “Good writing, with or without an agent”</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">章节标题 · Georgia / Noto Serif SC 500<code>19px / 1.55</code></div>
+      <div style="font:500 19px/1.55 var(--serif)">为什么 AI 写出来的文章总差一口气</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">目录条目标题 · 微软雅黑 600<code>14.5px / 1.45</code></div>
+      <div style="font:600 14.5px/1.45 var(--sans)">X 上的 lauren: “Automate Anything with Grok Bot” / X</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">正文 · Georgia / Noto Serif SC 400<code>15.5px / 2.00</code></div>
+      <div style="font:400 15.5px/2 var(--serif);max-width:34em">Good writing is something only you can write: your perspective, your experiences, your passion for something.</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">摘要 · 微软雅黑 400<code>12.5px / 1.68</code></div>
+      <div style="font:400 12.5px/1.68 var(--sans);color:var(--ink-2);max-width:40em">文章讲述了如何通过自动化工具和明确目标来提升工作效率，特别是使用 Grok Bot 帮助用户设定自动化流程。</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">元信息 · 微软雅黑 400<code>11.5px / 1.5</code></div>
+      <div style="font:400 11.5px/1.5 var(--sans);color:var(--ink-4)">x.com　今天 14:32</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">分组标签 · 微软雅黑 600 · 字距 0.08em<code>11px</code></div>
+      <div style="font:600 11px/1.5 var(--sans);letter-spacing:.08em;color:var(--ink-4)">标签　连接　数据</div>
+    </div>
+  </section>
+
+  <!-- ============ 4 组件 ============ -->
+  <section class="doc-sec">
+    <h2>四、核心组件</h2>
+
+    <h3>「你在这里」墨线标记</h3>
+    <p class="lede" style="margin-bottom:14px">全局唯一的选中态语言。索引栏、标签列表、目录条目都用同一条 2px 墨线，位置永远在内容左侧边缘，读者不需要学第二套规则就能在列表里定位。</p>
+    <div class="rule-demo">
+      <div class="demo-nav"><svg class="rail-ico" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M9.5 19.5v-6h5v6"/></svg><span>首页</span><span class="rail-count">247</span></div>
+      <div class="demo-nav" style="color:var(--ink-3)"><svg class="rail-ico" viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg><span>喜欢</span><span class="rail-count">5</span></div>
+      <span class="rule-note">索栏：18px 短刻线，与文字行居中对齐</span>
+    </div>
+    <div class="rule-demo">
+      <div style="position:relative;padding:9px 14px 9px 22px;background:#f7f8f3;border-radius:6px">
+        <span style="position:absolute;left:0;top:14px;width:3px;height:18px;border-radius:2px;background:var(--ink)"></span>
+        <span style="font:600 14.5px var(--sans)">目录条目</span>
+      </div>
+      <span class="rule-note">目录条目：3px 圆头墨线 + 极浅底色</span>
+    </div>
+
+    <h3>标签</h3>
+    <p class="lede" style="margin-bottom:14px">标签是文字标记，不是按钮。去掉灰底色块，改成 1px 描边的空心胶囊；被筛中的那一个用青柠底 + 深墨字，一眼可辨。</p>
+    <div class="demo-row">
+      <span class="demo-chip">技术储备</span>
+      <span class="demo-chip">开源项目</span>
+      <span class="demo-chip is-on">技术社区</span>
+      <span class="demo-chip">AI学习</span>
+    </div>
+
+    <h3>按钮</h3>
+    <div class="demo-btns">
+      <button class="btn is-primary" type="button">保存收藏</button>
+      <button class="btn" type="button">取消</button>
+      <button class="btn is-danger" type="button">删除收藏</button>
+      <button class="btn is-quiet" type="button">放弃修改</button>
+    </div>
+
+    <h3>表单控件</h3>
+    <div class="grid2" style="max-width:640px;margin-top:14px">
+      <div class="field"><label>标题</label><input class="input" value="Good writing, with or without an agent"></div>
+      <div class="field"><label>模型</label><select class="select"><option>gpt-5-mini</option></select></div>
+      <div class="field"><label>添加方式</label>
+        <div class="segmented"><button type="button" class="is-on">收录链接</button><button type="button">手写文章</button></div>
+      </div>
+      <div class="field"><label>启用 AI 诊断</label><label class="switch" style="margin-top:6px"><input type="checkbox" checked> 打开后显示提示词与响应</label></div>
+    </div>
+
+    <h3>链接型内容的阅读页</h3>
+    <p class="lede">资讯类（门户页、站点首页）与视频类（B 站、YouTube 等）没有可提取的正文，不能和文章共用一个阅读区。新版给它们一套「链接页」骨架：</p>
+    <div class="stage" style="padding:26px 26px 0">
+      <div class="link-page" style="padding:0;max-width:520px">
+        <span class="link-kind">
+          <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 9h16 M7 7h.1"/></svg>
+          资讯<span class="kind-host">www.sxyicheng.tech</span>
+        </span>
+        <h1 class="link-title" style="font-size:23px">个人门户</h1>
+        <a class="link-url" href="#">https://www.sxyicheng.tech/</a>
+        <div class="link-lead">
+          <div class="link-lead-label">简介</div>
+          <p>个人 Web 应用整合多功能设计，包括拼豆底图生成器和 MBTI 人格测试等实用内容。</p>
+        </div>
+        <div class="link-actions">
+          <a class="link-primary" href="#">打开原网页 ↗</a>
+        </div>
+      </div>
+    </div>
+    <p class="lede" style="margin-top:16px">要点：<b>类型标记</b>说明这是什么东西、来自哪里；<b>简介</b>被当作正文认真排版；<b>主操作</b>只留一个，指向「去原站看」。视频类在网址下面多一块 <b>16:9 封面图</b>，把「简介」换成「视频简介」，主操作换成「打开视频」，并多一个「重新抓取简介」。链接型内容不再在页面底部加一句解释保存了什么的提示——那句话是给自己看的，不是给读者看的；简介本身就是这类内容的正文。完整设计见 <code>06-link-types.html</code>。</p>
+
+    <h3>视频封面</h3>
+    <p class="lede">视频封面当前<b>没有入库</b>（<code>analysis.rs</code> 视频分支返回 <code>images: vec![]</code>），这是这一版要补上的能力：收录时抓一次封面存到本机，之后离线也能看到。</p>
+    <div class="stage-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+      <div>
+        <p class="stage-label">有封面</p>
+        <div class="stage" style="padding:18px">
+          <div class="link-cover is-on">
+            <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 180'%3E%3Crect width='320' height='180' fill='%23e7eae3'/%3E%3Crect y='112' width='320' height='68' fill='%23d9ded5'/%3E%3C/svg%3E" alt="视频封面">
+            <span class="link-cover-play"><svg viewBox="0 0 24 24"><path d="M10 8.5l5 3.5-5 3.5z"/></svg></span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="stage-label">没有封面 · 兜底</p>
+        <div class="stage" style="padding:18px">
+          <div class="link-cover is-fallback">
+            <span class="link-cover-play"><svg viewBox="0 0 24 24"><path d="M10 8.5l5 3.5-5 3.5z"/></svg></span>
+            <span class="link-cover-host">哔哩哔哩</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="lede" style="margin-top:16px">要点：<b>16:9</b>，铺满正文栏宽，圆角 14px；播放键压在封面正中，浅底 + 一圈发丝线。抓不到封面时用<b>兜底封面位</b>——同样 16:9、同样圆角，中间一个播放键和平台名，看着像有意留的媒体位，<b>不留空洞，也不写「暂无封面」</b>。落点沿用现有图片流水线（<code>Source.images</code> → <code>image_refs</code> 表 → <code>load_reader_image</code>），不改表结构；落地路径见 <code>06-link-types.html</code>。</p>
+
+    <h3>批注侧栏</h3>
+    <p class="lede">批注不再用「点击高亮弹出小浮窗」，改成 Word「审阅」那套：<b>正文右侧固定一栏，集中列出本文全部批注</b>，正文里只留编号锚点。栏顶是标题、条数与筛选，栏底是新建输入框，中间是批注列表。</p>
+    <div class="stage" style="padding:0">
+      <div class="workspace is-reading has-comments" style="height:420px">
+        <main class="desk" aria-label="阅读区">
+          <div class="desk-bar">
+            <div class="desk-bar-l">
+              <button class="icobtn" type="button" aria-label="关闭阅读"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+            </div>
+            <div class="desk-bar-r">
+              <button class="desk-note-btn" type="button"><svg viewBox="0 0 24 24"><path d="M4 5h16v11l-5 4H4zM14 19.5v-4h5"/></svg>批注 <span>3</span></button>
+            </div>
+          </div>
+          <article class="page" style="padding:24px 28px 48px">
+            <h1 class="page-title" style="font-size:23px">Good writing, with or without an agent</h1>
+            <div class="page-body">
+              <p>差的不是措辞，是立场。一篇没有立场的文章，读起来像一份正确但无用说明书。<span class="anno-mark">1</span></p>
+              <p>让它整理你已经说出口的东西，而不是替你开口。<span class="anno-mark">2</span></p>
+            </div>
+          </article>
+        </main>
+        <aside class="comments" aria-label="批注">
+          <div class="comments-head">
+            <span class="comments-title">批注</span>
+            <span class="comments-count">3</span>
+            <button class="comments-close" type="button" aria-label="收起批注栏">✕</button>
+          </div>
+          <div class="comments-list">
+            <div class="comment is-active">
+              <div class="comment-head">
+                <span class="comment-num">1</span>
+                <span class="comment-author">jc</span>
+                <span class="comment-time">今天 14:40</span>
+              </div>
+              <p class="comment-text">差的是立场，不差措辞。</p>
+              <p class="comment-quote">差的不是措辞，是立场……</p>
+              <div class="comment-acts"><button type="button">编辑</button><button type="button">定位原文</button><button class="is-danger" type="button">删除</button></div>
+            </div>
+            <div class="comment">
+              <div class="comment-head">
+                <span class="comment-num">2</span>
+                <span class="comment-author">jc</span>
+                <span class="comment-time">今天 15:03</span>
+              </div>
+              <p class="comment-text">这句可以当开篇引子。</p>
+              <p class="comment-quote">让它整理你已经说出口的东西……</p>
+              <div class="comment-acts"><button type="button">编辑</button><button type="button">定位原文</button><button class="is-danger" type="button">删除</button></div>
+            </div>
+          </div>
+          <div class="comment-composer">
+            <div class="quote">选中文字后在此写下想法</div>
+            <textarea placeholder="写批注…"></textarea>
+            <div class="row">
+              <button class="btn" type="button">取消</button>
+              <span class="spacer"></span>
+              <button class="btn is-primary" type="button">添加批注</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+    <p class="lede" style="margin-top:16px">要点：侧栏宽 320px，底色 <code>--band</code>，与阅读区之间一条发丝线；批注正文 13px，锚定的原文用左侧一条 2px 青柠竖线引出；批注只供个人使用，不提供回复或解决状态；工具条上有「批注 N」按钮负责开关这一栏。链接型内容用同一套侧栏，锚点落在简介上。完整设计见 <code>07-comments.html</code>。</p>
+  </section>
+
+  <!-- ============ 5 对照 ============ -->
+  <section class="doc-sec">
+    <h2>五、现状与新版对照</h2>
+    <p class="lede">逐条列出当前界面的问题与新版处理方式，便于评审时逐项确认。</p>
+    <table class="spec-table">
+      <thead><tr><th style="width:22%">位置</th><th style="width:39%">现状</th><th style="width:39%">新版</th></tr></thead>
+      <tbody>
+        <tr><td>窗口顶部</td><td>10px 高的隐形拖拽条，最小化/最大化/关闭浮在阅读区右上角，和阅读工具条挤在同一视觉层。</td><td>不设独立标题栏。窗口按钮并进阅读区工具条右端，中间一条发丝线分隔；索栏品牌与目录栏标题本已承载了同样的信息，标题栏属于重复。</td></tr>
+        <tr><td>索引栏宽度</td><td>130px。标签名如「开源项目 (101)」几乎占满，计数用括号跟在名字后面。</td><td>176px。计数独立成一列右对齐，用等宽数字；标签名过长才省略号截断。</td></tr>
+        <tr><td>目录栏顶部</td><td>标题与计数并排，计数和标题互相挤压；搜索框在下一行独占一行，还要靠 translateY 收起。</td><td>标题只留名称，计数删掉（索栏里已有一份）；搜索框并入顶栏并占满剩余宽度，标题过长时省略号截断。</td></tr>
+        <tr><td>标签区操作</td><td>「⋯」按钮默认 opacity:0，鼠标移上去才出现。</td><td>按钮常驻可见；点击展开分组面板（添加/重命名/删除 + 排序）。</td></tr>
+        <tr><td>搜索框</td><td>单独占一整行，收起时用 translateY 移走，滚动条还要单独做背景补丁。</td><td>并入目录栏顶栏，右侧固定 168px 输入框，取消收起动效和滚动条补丁。</td></tr>
+        <tr><td>条目选中态</td><td>20px 高的短竖条 + 10% 灰绿底，长列表里定位困难。</td><td>通栏 2px 墨线 + 极浅底色，扫读时一眼可见。</td></tr>
+        <tr><td>条目信息量</td><td>标题、来源、摘要三行、标签、三个图标按钮平铺，每条都一样重。</td><td>摘要压到两行，来源与时间合并成一行元信息，图标缩到 26px 并默认更淡。</td></tr>
+        <tr><td>索栏底部</td><td>「设置」紧跟在标签列表下方，与列表之间没有任何分隔，标签多时把设置挤到中间。</td><td>「设置」吸附到索栏最下边，与上方标签滚动区之间一条发丝线分隔；标签再多也不会把设置挤走。</td></tr>
+        <tr><td>标签样式</td><td>灰绿色圆角实心块，看着像按钮，其实不可点。</td><td>1px 描边空心胶囊；当前筛选用青柠底 + 深墨字；行首用应用现有的标签图形图标，而不是展开箭头。</td></tr>
+        <tr><td>阅读区</td><td>标题下直接是 50px 空隙的裸 URL，正文栏宽 850px（中文约 85 字一行）。</td><td>标题下方是来源/作者/浏览量/日期的元信息行 + 发丝线；栏宽收到 700px，行长约 62 字符。</td></tr>
+        <tr><td>简介</td><td>与正文同宽的一个普通区块，标题「简介」和正文一样重。</td><td>做成书页边注：左侧一条竖线，标签在窄栏，正文在宽栏。</td></tr>
+        <tr><td>阅读状态</td><td>右下角一行 12px 灰字，粘在底部，很容易被忽略。</td><td>保留在阅读页底部同一根发丝线下、右下角对齐：字数与预估剩余阅读时间，中间一条细竖线分隔；另在阅读区顶部新增 2px 青柠进度线。</td></tr>
+        <tr><td>资讯类 / 视频类</td><td>和文章共用同一个阅读区，正文区空着，只有一句「暂无保存的正文，请通过标题下的链接访问原网页」。</td><td>单独的「链接页」骨架：类型标记 → 标题 → 网址 → 简介 → 一个明确的主操作。详见设计稿 06。</td></tr>
+        <tr><td>视频封面</td><td>封面没有入库（<code>images: vec![]</code>），页面上没有封面位，视频收藏只剩一个标题。</td><td>收录时抓取并保存封面，页面上 16:9 显示；抓不到时显示兜底封面位（播放键 + 平台名），不留空洞。属于新增能力，需动抓取侧。</td></tr>
+        <tr><td>批注展示</td><td>点一下高亮文字，弹出一个小浮窗显示这一条批注，写完浮窗飘在正文上；读到第三处批注时正文被挡住一半。</td><td>改成 Word「审阅」样式：正文右侧固定一栏，集中列出本文全部批注；正文里只留编号锚点，点锚点跳到批注，点批注跳回原文。</td></tr>
+        <tr><td>链接型内容批注</td><td><code>isLinkOnly()</code> 为真时跳过笔记加载，这类内容完全没有批注区。</td><td>放开限制：批注锚在简介上；链接页有「添加笔记」，列表「⋯」菜单里也能直接新增笔记。属于功能变更，需单独排期。</td></tr>
+        <tr><td>条目提示</td><td>列表看不出哪些条目写过批注。</td><td>条目上标出批注数量。详见设计稿 07。</td></tr>
+        <tr><td>设置菜单</td><td>六项纯文字平铺，无分组无图标。</td><td>按「内容 / 阅读 / 连接 / 数据」分组，分组之间一条发丝线。</td></tr>
+        <tr><td>阅读设置</td><td>原生 select + range + 颜色输入框，一行一个控件。</td><td>字体用分段控件、背景用四块色板、文字颜色用圆点，全部所见即所得。</td></tr>
+        <tr><td>对话框</td><td>1px 浅灰描边、无结构层次，按钮样式在各处不统一。</td><td>统一骨架：浅色描边 + 14px 圆角，标题区一条线、正文区、底部操作条右对齐，主次按钮分明；取消墨色硬描边和直角。</td></tr>
+        <tr><td>中文字体</td><td>正文衬线落到 SimSun，小字号点阵粗糙；标题加粗后笔画糊在一起。</td><td>衬线优先 Noto Serif SC（Georgia 负责西文），不可用时回退操作系统默认衬线字体。</td></tr>
+        <tr><td>空态</td><td>一个通用文档图标 + 「选择一条收藏」。</td><td>同一枚发丝线图形 + 一句可执行的下一步说明。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ============ 6 落地 ============ -->
+  <section class="doc-sec">
+    <h2>六、落地顺序建议</h2>
+    <p class="lede">这一版改动面覆盖 <code>src/style.css</code> 与 <code>src/index.html</code> 的结构。建议分五步落地：前三步是纯界面，可以合并验证；后两步是<b>功能变更</b>，要动 Rust 侧，单独排期、单独验收。</p>
+    <table class="spec-table">
+      <thead><tr><th style="width:12%">步骤</th><th style="width:30%">做什么</th><th>动到哪</th></tr></thead>
+      <tbody>
+        <tr><td>第一步</td><td>换令牌，不动结构</td><td>把 <code>style.css</code> 顶部的 <code>:root</code> 换成新令牌；<code>--page-background</code> 等旧名保留映射，四套阅读主题（纯白/护眼/纸张/Kindle）沿用现有 <code>data-theme</code> 机制，只改色值。</td></tr>
+        <tr><td>第二步</td><td>撤掉标题栏，重排三栏骨架</td><td><code>index.html</code> 的 <code>.window-bar</code> 从「隐形拖拽条 + 浮在阅读区上的按钮」改成「按钮并进阅读区工具条右端」；<code>app.js</code> 里 <code>window-start-dragging</code> 的拖拽区域改到索栏品牌上，三个窗口按钮的 DOM 位置跟着挪。</td></tr>
+        <tr><td>第三步</td><td>逐个面板重做</td><td>索引栏 → 目录栏 → 阅读区 → 对话框。每块改完跑 <code>pnpm typecheck</code>、<code>pnpm test</code>，最后 <code>pnpm desktop:build</code> 出 NSIS 安装包。</td></tr>
+        <tr><td>第四步<br><span class="rule-note">功能变更</span></td><td>批注改成右侧栏</td><td>把 <code>#annotation-popover</code> 换成右侧栏（新增 DOM + <code>openReader()</code> 里按需展开）；批注条目从底部「阅读笔记」区搬到栏内，保留锚点跳转。<b>注意</b>：底部笔记区同时承载了「不锚定原文的普通笔记」，搬的时候别把这部分丢了。</td></tr>
+        <tr><td>第五步<br><span class="rule-note">功能变更</span></td><td>链接型内容也能写批注 + 视频封面入库</td><td>放开 <code>isLinkOnly()</code> 的作用域判断，让资讯 / 视频的简介也能承载批注；新增「按 URL 下载单张图」入口，把视频封面放进 <code>Source.images</code>，链路到 <code>image_refs</code> 表不动。详见设计稿 06、07。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>需要你拍板的三件事</h3>
+    <ol style="font:400 13.5px/1.9 var(--sans);color:var(--ink-2);max-width:720px;padding-left:1.2em">
+      <li><b>青柠色接受度。</b>它只出现在三个地方。如果觉得太跳，可以把阅读进度线改成墨色，选中标签改用「墨线 + 粗体」，全界面就只剩墨色一种。</li>
+      <li><b>阅读区栏宽。</b>700px 是按中文 62 字/行定的；如果你习惯宽栏，820px 也可以，代价是行长超过 80 字符，长时间读更容易串行。</li>
+      <li><b>链接型内容的笔记叫什么。</b>文章那边叫「批注」，视频这边如果也叫「批注」会和「正文批注」混在一起；稿里视频页写成「备注」，普通笔记用「笔记」标签区分。你也可以统一叫「批注」。</li>
+    </ol>
+  </section>
+
+</div>
+
+</body>
+</html>

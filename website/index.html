@@ -4,16 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="PageHub 把网页、笔记和批注收进本地资料库。离线阅读，在上次停下的地方继续。">
-  <meta name="theme-color" content="#edf2f2">
+  <meta name="theme-color" content="#fcfcf9">
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
   <title>PageHub — All You Need Is Calm.</title>
 </head>
 <body>
   <header class="mast wrap">
-    <a class="brand" href="#top"><img src="icon.png" width="36" height="36" alt="">PageHub</a>
+    <a class="brand" href="#top"><img src="icon.png" width="34" height="34" alt="">PageHub</a>
     <nav aria-label="主导航"><a href="#library">功能</a><a href="#connections">接入方式</a><a href="https://github.com/yqjc2003/catch-linger">GitHub ↗</a></nav>
   </header>
+
   <main id="top">
     <section class="hero wrap">
       <div class="intro">
@@ -23,43 +24,146 @@
         <a class="download" href="https://github.com/yqjc2003/catch-linger/releases/download/desktop-latest/PageHub-Windows-Setup.exe"><span aria-hidden="true">↓</span> 下载 Windows 版</a>
         <p class="platform">Windows x64 安装程序</p>
       </div>
-      <div class="desk">
-        <div class="sheet">
-          <div class="sheet-head"><span>我的资料库</span><span>阅读示例</span></div>
-          <div class="photo"><img src="window-reading.jpg" width="1100" height="619" alt="午后阳光下，一本摊在窗台上的书"></div>
-          <div class="reader">
+
+      <div class="frame">
+        <div class="app">
+          <div class="app-list">
+            <div class="app-list-head">
+              <strong>首页</strong>
+              <label class="app-search">
+                <span style="position:absolute;left:-9999px">搜索收藏</span>
+                <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg>
+                <input type="search" placeholder="搜索收藏" readonly>
+              </label>
+            </div>
+
+            <div class="app-entry is-current">
+              <h4>X 上的 Addy Osmani: “Good writing, with or without an agent”</h4>
+              <p class="meta">x.com　今天 14:32</p>
+              <p class="sum">好文章是只有你能写的东西：你的视角、你的经历、你对某件事的热情。</p>
+              <p class="tags"><span class="on">技术社区</span><span>AI学习</span></p>
+            </div>
+
+            <div class="app-entry">
+              <h4>Self-Hosted Apps and Alternatives | selfh.st</h4>
+              <p class="meta">selfh.st　7 月 9 日</p>
+              <p class="sum">自托管应用与替代品目录，用分类、许可证和语言筛掉那些你用不上的。</p>
+              <p class="tags"><span class="on">技术社区</span><span>开源项目</span></p>
+            </div>
+
+            <div class="app-entry">
+              <h4>15节Spring框架源码分析，看完没学会你找我【完整资源】</h4>
+              <p class="meta">哔哩哔哩　今天 09:40</p>
+              <p class="sum">Spring 框架源码分析课程共 14 条视频，涵盖源码分析入门、源码阅读基本姿势及高效阅读方式。</p>
+              <p class="tags"><span>技术基础</span></p>
+            </div>
+
+            <div class="app-entry">
+              <h4>jyqc2003/pagehub</h4>
+              <p class="meta">github.com　昨天 09:18</p>
+              <p class="sum">本地化轻量级桌面笔记应用，基于 Rust + Tauri 开发。</p>
+              <p class="tags"><span>开源项目</span><span>技术储备</span></p>
+            </div>
+          </div>
+
+          <div class="app-reader">
+            <div class="app-bar">
+              <span>阅读区</span>
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+
             <div class="views" role="group" aria-label="切换阅读示例">
               <button type="button" aria-pressed="true" data-view="article">正文</button>
               <button type="button" aria-pressed="false" data-view="notes">批注</button>
-              <button type="button" aria-pressed="false" data-view="saved">收藏信息</button>
+              <button type="button" aria-pressed="false" data-view="saved">收藏</button>
+              <span>界面示例</span>
             </div>
-            <div class="excerpt" aria-live="polite">
-              <section id="article"><h2>窗边的一页</h2><p>窗框的影子越过了书脊。我把那句话读了两遍，在页边留下一道浅浅的线。</p></section>
-              <section id="notes" hidden><h2>页边的批注</h2><p><mark>“把那句话读了两遍”</mark><br>第二次读到这里，才注意到时间是靠光影写出来的。</p></section>
-              <section id="saved" hidden><h2>窗边的一页</h2><dl><dt>标签</dt><dd>随笔、阅读</dd><dt>正文</dt><dd>已保存，可离线阅读</dd></dl></section>
+
+            <div class="app-body" aria-live="polite">
+              <section id="article">
+                <h2>Good writing, with or without an agent</h2>
+                <p class="byline">Addy Osmani　114 万次浏览　2026 年 7 月 12 日</p>
+                <p>Good writing is something only you can write: your perspective, your experiences, your passion for something.</p>
+                <p>差的不是措辞，是立场。一篇没有立场的文章，读起来像一份正确但无用说明书。</p>
+                <p>工具做得越好，你越应该把注意力挪回自己身上——那里才有别人拿不走的东西。</p>
+              </section>
+              <section id="notes" hidden>
+                <h2>正文右侧的批注栏</h2>
+                <p class="byline">一处看完全部批注，正文只留编号锚点</p>
+                <ul class="note-list">
+                  <li>
+                    <p class="note-head"><span class="num">1</span>jc　今天 14:40</p>
+                    <p class="note-text">差的是立场，不差措辞。</p>
+                    <p class="note-quote">差的不是措辞，是立场……</p>
+                  </li>
+                  <li>
+                    <p class="note-head"><span class="num">2</span>jc　今天 15:03</p>
+                    <p class="note-text">这句可以当开篇引子。</p>
+                    <p class="note-quote">工具做得越好，你越应该把注意力……</p>
+                  </li>
+                </ul>
+              </section>
+              <section id="saved" hidden>
+                <h2>收藏信息</h2>
+                <p class="byline">正文与图片都存在本机</p>
+                <dl>
+                  <dt>标签</dt><dd>技术社区、AI学习</dd>
+                  <dt>正文</dt><dd>已保存，可离线阅读</dd>
+                  <dt>位置</dt><dd>本机资料库</dd>
+                </dl>
+              </section>
             </div>
           </div>
         </div>
       </div>
     </section>
-    <section class="library" id="library"><div class="wrap spread">
-      <h2>读过的，还能找回来。</h2>
-      <div class="chapters">
-        <article><h3>把这一页留下</h3><p>收录文章、视频简介和代码库 README，也可以直接写 Markdown 笔记。正文和已保存的图片都能离线打开。</p></article>
-        <article><h3>从上次那一行接着读</h3><p>选好字体和底色，PageHub 会记住阅读位置。选中文字或代码就能写批注，回到笔记里还能找到对应的文章。</p></article>
-        <article><h3>用记得的几个字找它</h3><p>按标题、标签或正文搜索，用多个标签缩小范围。想带走某一篇，可以导出 Markdown 或 PDF。</p></article>
+
+    <section class="library" id="library">
+      <div class="wrap spread">
+        <h2>读过的，还能找回来。</h2>
+        <div class="chapters">
+          <article>
+            <h3>把这一页留下</h3>
+            <p>收录文章、视频（含封面图）与代码库 README，也可以直接写 Markdown 笔记。正文和已保存的图片都能离线打开。</p>
+          </article>
+          <article>
+            <h3>从上次那一行接着读</h3>
+            <p>选好字体和底色，PageHub 会记住阅读位置。选中文字或代码就能写批注，回到笔记里还能找到对应的文章。</p>
+          </article>
+          <article>
+            <h3>用记得的几个字找它</h3>
+            <p>按标题、标签或正文搜索，用多个标签缩小范围。想带走某一篇，可以导出 Markdown 或 PDF。</p>
+          </article>
+        </div>
       </div>
-    </div></section>
+    </section>
+
     <section class="wrap connections" id="connections">
       <h2>从哪里看到，就从哪里收。</h2>
       <div class="pair">
-        <article><h3>浏览器扩展</h3><p>在 Chrome 或 Edge 打开想留的网页，点一下扩展图标，就能送进本机资料库。</p><a href="https://github.com/yqjc2003/catch-linger/tree/main/extension">查看扩展与安装说明 ↗</a></article>
-        <article><h3>Agent 与 MCP</h3><p>把链接交给你的 Agent。通过 PageHub Skill 或本地 MCP 收录，也可以让 Agent 搜索已有收藏。</p><a href="https://github.com/yqjc2003/catch-linger/tree/main/skills/pagehub">查看 PageHub Skill ↗</a></article>
+        <article>
+          <h3>浏览器扩展</h3>
+          <p>在 Chrome 或 Edge 打开想留的网页，点一下扩展图标，就能送进本机资料库。</p>
+          <a href="https://github.com/yqjc2003/catch-linger/tree/main/extension">查看扩展与安装说明 ↗</a>
+        </article>
+        <article>
+          <h3>Agent 与 MCP</h3>
+          <p>把链接交给你的 Agent。通过 PageHub Skill 或本地 MCP 收录，也可以让 Agent 搜索已有收藏。</p>
+          <a href="https://github.com/yqjc2003/catch-linger/tree/main/skills/pagehub">查看 PageHub Skill ↗</a>
+        </article>
       </div>
-      <aside class="local"><h3>资料库在你的电脑上。</h3><p>无需在线账户。需要备份时，可以导出本地文件，或连接自己的 WebDAV 和百度网盘。配置 AI 服务后，也可以生成摘要和标签。</p><a href="https://github.com/yqjc2003/catch-linger/blob/main/README.zh-CN.md">阅读使用文档 ↗</a></aside>
+      <aside class="local">
+        <h3>资料库在你的电脑上。</h3>
+        <p>无需在线账户。需要备份时，可以导出本地文件，或连接自己的 WebDAV 和百度网盘。配置 AI 服务后，也可以生成摘要和标签。</p>
+        <a href="https://github.com/yqjc2003/catch-linger/blob/main/README.zh-CN.md">阅读使用文档 ↗</a>
+      </aside>
     </section>
   </main>
-  <footer class="wrap"><a class="brand" href="#top">PageHub</a><span lang="en">All You Need Is Calm.</span></footer>
+
+  <footer class="wrap">
+    <a class="brand" href="#top">PageHub</a>
+    <span lang="en">All You Need Is Calm.</span>
+  </footer>
   <script src="preview.js"></script>
 </body>
 </html>

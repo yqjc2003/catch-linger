@@ -2982,7 +2982,7 @@ dependencies = [
 
 [[package]]
 name = "pagehub-desktop"
-version = "0.3.0"
+version = "1.0.0"
 dependencies = [
  "ammonia",
  "axum",

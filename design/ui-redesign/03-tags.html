@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PageHub · 设计稿 03 标签与筛选</title>
+<link rel="stylesheet" href="pagehub-ui.css">
+</head>
+<body>
+
+<div class="workspace">
+
+  <!-- ============ 索引栏 ============ -->
+  <nav class="rail" aria-label="收藏导航">
+    <div class="rail-brand">
+      <span class="rail-name">PageHub</span>
+      <span class="rail-slogan">All You Need Is Calm.</span>
+    </div>
+
+    <div class="rail-group">
+      <button class="rail-item" type="button">
+        <svg class="rail-ico" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M9.5 19.5v-6h5v6"/></svg>
+        <span class="rail-label">首页</span><span class="rail-count">247</span>
+      </button>
+      <button class="rail-item" type="button">
+        <svg class="rail-ico" viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg>
+        <span class="rail-label">喜欢</span><span class="rail-count">5</span>
+      </button>
+      <button class="rail-item" type="button">
+        <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h16v4H4zM5.5 9v10h13V9M9 13h6"/></svg>
+        <span class="rail-label">归档</span><span class="rail-count">6</span>
+      </button>
+      <button class="rail-item" type="button">
+        <svg class="rail-ico" viewBox="0 0 24 24"><path d="M5 4.5h14v11l-5 4H5zM14 19.5v-4h5M8 8h8M8 11h7"/></svg>
+        <span class="rail-label">笔记</span><span class="rail-count">1</span>
+      </button>
+    </div>
+
+    <div class="rail-section">
+      <div class="rail-head">
+        <span class="rail-head-label">标签</span>
+        <button class="rail-head-btn" type="button" aria-label="标签设置">
+          <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+        </button>
+      </div>
+      <div class="rail-tags">
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">个人项目</span><span class="rail-count">13</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">技术储备</span><span class="rail-count">46</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">技术基础</span><span class="rail-count">89</span>
+        </button>
+        <button class="rail-tag is-current" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">技术社区</span><span class="rail-count">12</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">家庭</span><span class="rail-count">5</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">开源项目</span><span class="rail-count">101</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">生活娱乐</span><span class="rail-count">10</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">实用工具</span><span class="rail-count">61</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">AI工具</span><span class="rail-count">23</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">AI学习</span><span class="rail-count">19</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">VPN</span><span class="rail-count">3</span>
+        </button>
+        <button class="rail-tag" type="button">
+          <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-9-9z M8 8h.01"/></svg>
+          <span class="rail-label">无标签</span><span class="rail-count">0</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="rail-foot">
+      <button class="rail-item" type="button">
+        <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+        <span class="rail-label">设置</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ============ 目录栏 ============ -->
+  <section class="catalog" aria-label="收藏列表">
+    <div class="cat-head">
+      <div class="cat-title">
+        <h1>技术社区</h1>
+      </div>
+      <div class="cat-tools">
+        <label class="search">
+          <span style="position:absolute;left:-9999px">搜索收藏</span>
+          <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg>
+          <input type="search" placeholder="搜索收藏">
+        </label>
+        <button class="icobtn is-plain" type="button" aria-label="添加收藏">＋</button>
+        <button class="icobtn is-dots" type="button" aria-label="列表设置">
+          <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="cat-list">
+
+      <article class="entry is-current">
+        <button class="entry-title" type="button">X 上的 Addy Osmani: “Good writing, with or without an agent” / X</button>
+        <div class="entry-meta">
+          <svg class="kind" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6"/></svg>
+          <span class="entry-src">x.com</span>
+          <span class="entry-time">今天 14:32</span>
+        </div>
+        <p class="entry-sum">好文章是只有你能写的东西：你的视角、你的经历、你对某件事的热情。Agent 能替你生成文字，却替不了那个判断。</p>
+        <div class="entry-foot">
+          <div class="chips"><span class="chip is-on">技术社区</span><span class="chip">AI学习</span></div>
+          <div class="entry-acts">
+            <button type="button" aria-label="在浏览器打开"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 12v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6"/></svg></button>
+            <button type="button" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg></button>
+            <button class="acts-dots" type="button" aria-label="更多操作">⋯</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="entry">
+        <button class="entry-title" type="button">Self-Hosted Apps and Alternatives | selfh.st</button>
+        <div class="entry-meta">
+          <svg class="kind" viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 9h16 M7 7h.1"/></svg>
+          <span class="entry-src">selfh.st</span>
+          <span class="entry-time">7 月 9 日</span>
+        </div>
+        <p class="entry-sum">自托管应用与替代品目录，用于探索流行软件和服务的替代方案；提供分类、SSO、许可证、语言、星级等筛选，但当前筛选结果未找到任何应用。</p>
+        <div class="entry-foot">
+          <div class="chips"><span class="chip is-on">技术社区</span><span class="chip">个人项目</span><span class="chip">开源项目</span></div>
+          <div class="entry-acts">
+            <button type="button" aria-label="在浏览器打开"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 12v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6"/></svg></button>
+            <button type="button" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg></button>
+            <button class="acts-dots" type="button" aria-label="更多操作">⋯</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="entry">
+        <button class="entry-title" type="button">X 上的 lauren: “Automate Anything with Grok Bot” / X</button>
+        <div class="entry-meta">
+          <svg class="kind" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6"/></svg>
+          <span class="entry-src">x.com</span>
+          <span class="entry-time">今天 11:05</span>
+        </div>
+        <p class="entry-sum">文章讲述了如何通过自动化工具和明确目标来提升工作效率，特别是使用 Grok Bot 帮助用户设定自动化流程，涵盖技术学习和 AI 工具应用。</p>
+        <div class="entry-foot">
+          <div class="chips"><span class="chip is-on">技术社区</span><span class="chip">AI学习</span><span class="chip">实用工具</span></div>
+          <div class="entry-acts">
+            <button type="button" aria-label="在浏览器打开"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 12v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6"/></svg></button>
+            <button type="button" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg></button>
+            <button class="acts-dots" type="button" aria-label="更多操作">⋯</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="entry">
+        <button class="entry-title" type="button">什么值得做</button>
+        <div class="entry-meta">
+          <svg class="kind" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6"/></svg>
+          <span class="entry-src">stringers.io</span>
+          <span class="entry-time">7 月 5 日</span>
+        </div>
+        <p class="entry-sum">个人项目打法、赛道选择与冷启动节奏的实践记录。</p>
+        <div class="entry-foot">
+          <div class="chips"><span class="chip is-on">技术社区</span><span class="chip">个人项目</span></div>
+          <div class="entry-acts">
+            <button type="button" aria-label="在浏览器打开"><svg viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-8 8M17 12v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6"/></svg></button>
+            <button type="button" aria-label="喜欢"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10.1-8.5 10.1S3.5 13 3.5 8.8a4.5 4.5 0 0 1 8.5-2.1 4.5 4.5 0 0 1 8.5 2.1Z"/></svg></button>
+            <button class="acts-dots" type="button" aria-label="更多操作">⋯</button>
+          </div>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ============ 阅读区（空态） ============ -->
+  <main class="desk" aria-label="阅读区">
+    <div class="desk-bar">
+      <div class="desk-bar-l">
+        <button class="icobtn" type="button" aria-label="打开导航"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      </div>
+      <div class="desk-bar-r">
+        <div class="win-group">
+          <button class="wbtn" type="button" aria-label="最小化"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
+          <button class="wbtn" type="button" aria-label="最大化"><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button>
+          <button class="wbtn is-close" type="button" aria-label="关闭"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="empty">
+      <svg class="empty-mark" viewBox="0 0 40 40">
+        <path d="M9 4.5h15l7 7v24H9z"/>
+        <path d="M24 4.5v7h7"/>
+        <path d="M15 22h10M15 27h7"/>
+      </svg>
+      <div class="empty-title">从目录里选一条收藏</div>
+      <p class="empty-text">选中后会在这里显示正文、简介和你的批注</p>
+    </div>
+  </main>
+</div>
+
+</body>
+</html>

@@ -3,14 +3,6 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PageHub</title><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
 <body>
 <div class="window-resize north" data-resize="North"></div><div class="window-resize south" data-resize="South"></div><div class="window-resize east" data-resize="East"></div><div class="window-resize west" data-resize="West"></div><div class="window-resize north-east" data-resize="NorthEast"></div><div class="window-resize north-west" data-resize="NorthWest"></div><div class="window-resize south-east" data-resize="SouthEast"></div><div class="window-resize south-west" data-resize="SouthWest"></div>
-<header class="window-bar" data-tauri-drag-region>
-  <span class="window-title" data-tauri-drag-region aria-hidden="true"></span>
-  <div class="window-controls">
-    <button id="window-minimize" type="button" aria-label="最小化" title="最小化"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg></button>
-    <button id="window-maximize" type="button" aria-label="最大化或还原" title="最大化或还原"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button>
-    <button id="window-close" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
-  </div>
-</header>
 <div class="workspace">
   <nav id="sidebar" class="sidebar" aria-label="收藏导航">
     <button id="show-library" class="brand-button" type="button"><span class="brand-name">PageHub</span><span class="brand-subtitle" lang="en">All You Need Is Calm.</span></button>
@@ -40,7 +32,7 @@
     <div class="sidebar-foot">
       <details id="settings-menu" class="settings-menu">
         <summary aria-label="打开应用设置" title="设置"><span aria-hidden="true">⚙</span> 设置</summary>
-        <div class="menu-panel"><button id="open-bookmark-import" type="button">批量收录</button><button id="open-reader-settings" type="button">阅读设置</button><button id="open-extension" type="button">浏览器插件</button><button id="open-mcp" type="button">MCP 设置</button><button id="open-ai" type="button">AI 设置</button><button id="backup-now" type="button">备份与同步</button></div>
+        <div class="menu-panel"><div class="settings-group-label">内容</div><button id="open-bookmark-import" type="button">批量收录</button><div class="settings-group-label">阅读</div><button id="open-reader-settings" type="button">阅读设置</button><div class="settings-group-label">连接</div><button id="open-extension" type="button">浏览器插件</button><button id="open-mcp" type="button">MCP 设置</button><button id="open-ai" type="button">AI 设置</button><div class="settings-group-label">数据</div><button id="backup-now" type="button">备份与同步</button></div>
       </details>
     </div>
   </nav>
@@ -49,6 +41,7 @@
     <div class="library-toolbar">
       <div class="list-title"><button class="sidebar-toggle" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><h1 id="list-heading">首页</h1><span id="count"></span></div>
       <div class="top-actions">
+        <div class="search-drawer"><label class="search-label"><span class="sr-only">搜索收藏</span><svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg><input id="search" type="search" placeholder="搜索收藏"></label></div>
         <button id="open-add" class="icon-button add-button" type="button" aria-label="添加收藏" title="添加收藏">＋</button>
         <details id="library-settings-menu" class="library-settings-menu">
           <summary class="icon-button" aria-label="列表设置" title="列表设置"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></summary>
@@ -64,9 +57,6 @@
       </div>
     </div>
     <div id="library-scroll" class="library-scroll">
-      <div class="search-drawer">
-        <label class="search-label"><span class="sr-only">搜索收藏</span><svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg><input id="search" type="search" placeholder="搜索收藏"></label>
-      </div>
       <div class="library-notice">
         <span class="library-notice-icon" aria-hidden="true">!</span>
         <p id="library-message" role="status" aria-live="polite"></p>
@@ -77,11 +67,13 @@
   </main>
   <div class="column-resizer column-resizer-library" role="separator" aria-label="调整列表和阅读区宽度" aria-orientation="vertical" aria-controls="reader" tabindex="0" title="拖动调整列表和阅读区宽度"></div>
   <main id="reader" aria-label="阅读区">
-    <div id="reader-placeholder" class="reader-placeholder"><svg class="placeholder-symbol" viewBox="0 0 40 40" aria-hidden="true"><path d="M10 4.5h13l7 7v24H10z M23 4.5v7h7 M15 18h10 M15 23h10 M15 28h7"/></svg><h2>选择一条收藏</h2></div>
+    <div class="reader-progress" aria-hidden="true"><span id="reader-progress-fill"></span></div>
+    <div id="reader-placeholder" class="reader-placeholder"><svg class="placeholder-symbol" viewBox="0 0 40 40" aria-hidden="true"><path d="M10 4.5h13l7 7v24H10z M23 4.5v7h7 M15 18h10 M15 23h10 M15 28h7"/></svg><h2>从目录里选一条收藏</h2><p>选中后会在这里显示正文、简介和你的批注</p></div>
     <div id="reader-content" hidden>
       <div class="reader-actions">
         <button class="sidebar-toggle" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button id="back" class="reader-icon-button" type="button" aria-label="关闭阅读" title="关闭阅读"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
         <div class="reader-action-group">
+          <button id="toggle-notes" type="button" aria-controls="reader-notes" aria-expanded="false" aria-label="笔记，0 条" title="显示或隐藏笔记"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v11l-5 4H5zM14 19.5v-4h5M8 8h8M8 11h7"/></svg><span id="notes-count">0</span></button>
           <button id="edit-reader-body" class="reader-icon-button" type="button" aria-label="编辑原文" title="编辑原文" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4"/></svg></button>
           <button id="toggle-fullscreen" class="reader-icon-button" type="button" aria-pressed="false" aria-label="展开阅读区" title="展开阅读区">
             <svg class="expand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4M4 4l6 6M16 20h4v-4m0 4-6-6"/></svg>
@@ -103,6 +95,11 @@
               <button id="reader-delete" type="button">删除</button>
             </div>
           </details>
+          <div class="window-controls" aria-label="窗口控制">
+            <button id="window-minimize" type="button" aria-label="最小化" title="最小化"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+            <button id="window-maximize" type="button" aria-label="最大化或还原" title="最大化或还原"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button>
+            <button id="window-close" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+          </div>
         </div>
       </div>
       <p id="reader-context" class="reader-context" role="status" hidden>当前文章不在此列表中，阅读内容仍然保留。</p>
@@ -111,14 +108,14 @@
         <div class="reader-notice-content"><div role="status" aria-live="polite"><strong id="reader-notice-title"></strong><p id="reader-status"></p></div><div id="reader-notice-actions" class="reader-notice-actions" hidden><button id="reader-notice-ai" type="button">检查 AI 设置</button><button id="reader-notice-edit" type="button">编辑摘要与标签</button></div></div>
         <button id="reader-notice-dismiss" class="reader-notice-dismiss" type="button" aria-label="关闭提示" title="关闭提示">×</button>
       </section>
-      <article class="reading-page" id="reading-page" aria-labelledby="reader-title">
-        <h1 id="reader-title"></h1><p id="reader-url-container" class="reader-url"><a id="reader-url" href="#"></a></p>
-        <button id="open-reader-link" class="text-button reader-link" type="button" hidden>打开原网页 ↗</button>
+      <div class="reader-columns"><article class="reading-page" id="reading-page" aria-labelledby="reader-title">
+        <div id="reader-kind" class="reader-kind" hidden></div><h1 id="reader-title"></h1><p id="reader-url-container" class="reader-url"><span id="reader-host"></span><span id="reader-date"></span><a id="reader-url" href="#"></a></p>
+        <div id="video-cover" class="video-cover" hidden><img id="video-cover-image" alt="视频封面" hidden><span id="video-cover-fallback" aria-label="视频">▶ 视频</span></div>
         <section id="reader-summary" class="reader-summary" aria-labelledby="reader-summary-heading" hidden><h2 id="reader-summary-heading">简介</h2><p id="reader-summary-text"></p></section>
+        <div id="reader-link-actions" class="reader-link-actions" hidden><button id="open-reader-link" class="reader-link" type="button">打开原网页 ↗</button><button id="reader-add-note" class="text-button" type="button">添加笔记</button></div>
         <form id="reader-editor" class="reader-editor" hidden><div class="reader-editor-heading"><label for="reader-editor-input">编辑原文（Markdown）</label><span id="reader-edit-dirty" role="status">没有未保存的修改</span></div><textarea id="reader-editor-input" rows="20" spellcheck="false"></textarea><p class="hint">保存后会重新排版；已有图片和批注会保留。</p><div class="reader-editor-actions"><button id="cancel-reader-edit" type="button">取消</button><button id="save-reader-edit" type="submit">保存修改</button></div><p id="reader-edit-message" role="status"></p></form><div id="reader-body" class="reader-body"></div>
         <div id="reader-empty" class="reader-empty" hidden><p>暂无保存的正文，请通过标题下的链接访问原网页。</p><button id="retry-reader-content" class="text-button" type="button">尝试重新获取正文</button></div>
-        <section class="notes-section"><h2>阅读笔记</h2><p class="hint">选择正文或代码，或在图片上点击右键，然后选择“添加批注”。</p><form id="note-form"><label for="note-input">记录你的想法</label><textarea id="note-input" maxlength="10000" rows="3" required></textarea><button type="submit">保存笔记</button></form><p id="note-message" role="status"></p><div id="notes"></div></section>
-      </article>
+        </article><aside id="reader-notes" class="notes-section" aria-label="笔记" hidden><div class="notes-heading"><h2>笔记 <span id="sidebar-notes-count">0</span></h2><button id="close-notes" class="text-button" type="button" aria-label="收起笔记栏">✕</button></div><div id="notes"></div><form id="note-form"><label for="note-input">记录你的想法</label><textarea id="note-input" maxlength="10000" rows="3" placeholder="写笔记…" required></textarea><button type="submit">添加笔记</button><p id="note-message" role="status"></p></form></aside></div>
       <footer class="reader-bottom-bar" aria-label="阅读状态栏"><span id="reading-estimate" class="reading-estimate" aria-label="阅读统计" hidden></span></footer>
     </div>
   </main>
@@ -159,13 +156,14 @@
 <dialog id="add-dialog" aria-labelledby="add-heading">
   <div class="dialog-head"><h2 id="add-heading">添加收藏</h2><button id="close-add" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <form id="add-form" class="stack">
-    <label>添加方式<select name="mode"><option value="link">收录链接</option><option value="note">手写文章</option></select></label>
+    <div class="add-mode"><span>添加方式</span><select name="mode" class="sr-only" aria-label="添加方式"><option value="link">收录链接</option><option value="note">手写文章</option></select><div class="segmented" role="group" aria-label="添加方式"><button type="button" data-add-mode="link">收录链接</button><button type="button" data-add-mode="note">手写文章</button></div></div>
     <div id="link-fields"><div class="fields"><label>网址<input name="url" type="url" placeholder="https://" required></label><button id="analyze" type="button">解析网页</button></div>
     <p id="content-kind-hint" class="hint" role="status">文章提取正文，门户、资源站等网站只生成简介。</p>
     <p class="hint">无法获取内容时，可手工填写标题、简介和标签；没有正文也可以保存。</p></div>
     <label>标题<input name="title" maxlength="500" required></label>
     <label>摘要<textarea name="summary" maxlength="2000" rows="3"></textarea></label>
     <div><label>标签<input name="tags" placeholder="手工输入标签，多个标签用逗号分隔" autocomplete="off" aria-describedby="add-tags-hint"></label><p id="add-tags-hint" class="hint">点击已有标签可多选，再次点击取消；也可以输入新标签。</p><div id="add-tag-choices" class="tag-choices" role="group" aria-label="选择已有标签"></div></div>
+    <label id="collection-note-field">笔记（可选）<textarea name="collectionNote" maxlength="10000" rows="3" placeholder="记录收录时的想法"></textarea></label>
     <label id="note-body-field" hidden>文章内容（支持 Markdown）<textarea name="body" rows="12"></textarea></label>
     <p class="hint">AI 仅从已有标签中选择；没有合适标签时留空。你也可以手工修改。</p>
   </form><div class="add-dialog-footer"><p id="message" role="status"></p><div><button id="cancel-add" type="button">取消</button><button type="submit" form="add-form">保存收藏</button></div></div>
@@ -211,7 +209,7 @@
       <div class="backup-buttons"><button class="backup-primary" type="submit">测试并保存</button><button id="webdav-sync" class="backup-secondary" type="button" disabled>立即同步</button></div>
       <p id="webdav-status" class="backup-cloud-status" role="status" aria-live="polite"></p>
     </form>
-    <form id="cloud-auth-form" class="backup-actions" hidden><div class="backup-action-heading"><div><strong>百度网盘同步</strong><p class="hint">备份保存在 /apps/PageHub/pagehub.db。启动时和之后每小时同步，先上传缺少的图片，再发布正文。</p></div></div><label class="mcp-switch"><input id="baidu-enabled" type="checkbox">启用百度网盘自动同步</label><label>同步方式<select id="baidu-mode"><option value="bidirectional">读写：双向同步</option><option value="pull">只读：从百度网盘获取</option><option value="push">只写：推送到百度网盘</option></select></label><p class="hint">同步采用较新快照；只读和只写不会用较旧的数据覆盖较新数据。</p><div class="backup-buttons"><button id="cloud-authorize" class="backup-primary" type="submit">连接百度网盘</button><button id="cloud-upload" class="backup-secondary" type="button" disabled>立即同步</button></div><div id="cloud-auth-step" hidden><details class="backup-help"><summary>授权窗口无法使用？</summary><p class="hint">可在系统浏览器完成授权，然后粘贴结果地址。</p><button id="cloud-auth-external" class="backup-secondary" type="button">使用系统浏览器</button><label>授权结果地址<input id="cloud-callback" type="password" autocomplete="off"></label><button id="cloud-auth-finish" class="backup-secondary" type="button">完成授权</button></details></div><div id="cloud-progress-container" class="cloud-progress" hidden><progress id="cloud-progress" max="100" aria-label="百度网盘同步进度"></progress><span id="cloud-progress-percent" aria-hidden="true"></span></div><p id="cloud-auth-status" class="backup-cloud-status" role="status" aria-live="polite"></p></form>
+    <form id="cloud-auth-form" class="backup-actions" hidden><div class="backup-action-heading"><div><strong>百度网盘同步</strong><p class="hint">备份保存在 /apps/PageHub/pagehub.db。启动时和之后每小时同步，先上传缺少的图片，再发布正文。</p></div></div><label class="mcp-switch"><input id="baidu-enabled" type="checkbox">启用百度网盘自动同步</label><label>同步方式<select id="baidu-mode"><option value="bidirectional">读写：双向同步</option><option value="pull">只读：从百度网盘获取</option><option value="push">只写：推送到百度网盘</option></select></label><p class="hint">同步采用较新快照；只读和只写不会用较旧的数据覆盖较新数据。</p><div class="backup-buttons"><button id="cloud-authorize" class="backup-primary" type="submit">连接百度网盘</button><button id="cloud-upload" class="backup-secondary" type="button" disabled>立即同步</button></div><div id="cloud-auth-step" hidden><details class="backup-help"><summary>授权窗口无法使用？</summary><p class="hint">可在系统浏览器完成授权，然后粘贴结果地址。</p><button id="cloud-auth-external" class="backup-secondary" type="button">使用系统浏览器</button><label>授权结果地址<input id="cloud-callback" type="password" autocomplete="off"></label><button id="cloud-auth-finish" class="backup-secondary" type="button">完成授权</button></details></div><div id="cloud-progress-container" class="cloud-progress" hidden><progress id="cloud-progress" max="100" aria-label="百度网盘同步进度"></progress><span id="cloud-progress-percent" aria-hidden="true"></span></div><p id="cloud-auth-status" class="backup-cloud-status" role="status" aria-live="polite"></p><section id="cloud-recovery" class="cloud-recovery" hidden><strong>选择要保留的数据</strong><p>云端数据库或时间文件缺失，无法判断哪一份更新。请选择数据来源：以本地为准会保留云端数据库备份；以云端为准会先备份本地并校验云端数据库。若云端数据库不存在，无法以云端为准。</p><div class="backup-buttons"><button id="cloud-recover-local" class="backup-secondary" type="button">以本地为准</button><button id="cloud-recover-cloud" class="backup-secondary" type="button">以云端为准</button></div></section></form>
   </div>
 </dialog>
 <dialog id="extension-dialog" aria-labelledby="extension-heading">
@@ -221,11 +219,12 @@
 <dialog id="reader-settings-dialog" aria-labelledby="reader-settings-heading">
   <div class="dialog-head"><h2 id="reader-settings-heading">阅读设置</h2><button id="close-reader-settings" class="text-button" type="button" aria-label="关闭">✕</button></div>
   <div class="reading-settings">
-    <label>字体<select id="reader-font"><option value="serif">宋体</option><option value="sans">黑体</option><option value="kai">楷体</option></select></label>
+    <label>字体<select id="reader-font" class="sr-only"><option value="serif">宋体</option><option value="sans">黑体</option><option value="kai">楷体</option></select><span class="segmented" role="group" aria-label="字体"><button type="button" data-reader-font="serif">宋体</button><button type="button" data-reader-font="sans">黑体</button><button type="button" data-reader-font="kai">楷体</button></span></label>
     <label>字号 <span id="size-value">15 px</span><input id="reader-size" type="range" min="14" max="30" step="1" value="15"></label>
-    <label>文字颜色<input id="reader-color" type="color" value="#242b27"></label>
-    <label>背景<select id="reader-theme"><option value="white">纯白</option><option value="eye">护眼</option><option value="paper">纸张</option><option value="kindle">Kindle 电子屏</option></select></label>
+    <label>文字颜色<input id="reader-color" type="color" value="#242b27"><span class="reader-colors"><button type="button" data-reader-color="#1f3738" aria-label="墨色"></button><button type="button" data-reader-color="#242b27" aria-label="默认"></button><button type="button" data-reader-color="#5c6b25" aria-label="橄榄"></button><button type="button" data-reader-color="#7a6a5c" aria-label="暖灰"></button></span></label>
+    <label>背景<select id="reader-theme" class="sr-only"><option value="white">纯白</option><option value="eye">护眼</option><option value="paper">纸张</option><option value="kindle">Kindle 电子屏</option></select><span class="reader-swatches" role="group" aria-label="背景"><button type="button" data-reader-theme="white"><i></i>纯白</button><button type="button" data-reader-theme="eye"><i></i>护眼</button><button type="button" data-reader-theme="paper"><i></i>纸张</button><button type="button" data-reader-theme="kindle"><i></i>Kindle</button></span></label>
   </div>
+  <div class="reading-settings-footer"><button id="finish-reader-settings" type="button">完成</button></div>
 </dialog>
 <dialog id="ai-dialog" aria-labelledby="ai-heading">
   <div class="dialog-head"><h2 id="ai-heading">AI 设置</h2><button id="close-ai" class="text-button" type="button" aria-label="关闭">✕</button></div>

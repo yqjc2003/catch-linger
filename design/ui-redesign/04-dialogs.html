@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PageHub · 设计稿 04 对话框与浮层</title>
+<link rel="stylesheet" href="pagehub-ui.css">
+</head>
+<body style="background:#f7f8f4">
+
+<div class="doc">
+
+  <div class="doc-head">
+    <p class="doc-kicker">PageHub · UI 设计稿 04</p>
+    <h1>对话框与浮层</h1>
+    <p>把系统里散落的对话框统一成同一套骨架：浅色描边、14px 圆角、不加装饰性阴影，标题与正文之间一条发丝线，底部按钮右对齐。表单标签在上、控件在下，不再混用。设置菜单按「内容 / 阅读 / 连接 / 数据」重新分组。</p>
+  </div>
+
+  <div class="doc-sec" style="padding-top:36px">
+    <div class="stage-grid">
+
+      <!-- ===== 添加收藏 ===== -->
+      <div>
+        <p class="stage-label">添加收藏</p>
+        <div class="stage">
+          <div class="dlg" role="dialog">
+            <div class="dlg-head">
+              <h2>添加收藏</h2>
+              <button class="dlg-close" type="button" aria-label="关闭">✕</button>
+            </div>
+            <div class="dlg-body">
+              <div class="stack">
+                <div class="field">
+                  <label>添加方式</label>
+                  <div class="segmented">
+                    <button type="button" class="is-on">收录链接</button>
+                    <button type="button">手写文章</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="d4-url">网址</label>
+                  <div style="display:flex;gap:8px">
+                    <input class="input" id="d4-url" value="https://addyosmani.com/blog/writing-with-agents/">
+                    <button class="btn" type="button">解析网页</button>
+                  </div>
+                  <span class="hint">文章会提取正文；门户、资源站等网站只生成简介。</span>
+                </div>
+                <div class="field">
+                  <label for="d4-title">标题</label>
+                  <input class="input" id="d4-title" value="Good writing, with or without an agent">
+                </div>
+                <div class="field">
+                  <label for="d4-sum">摘要</label>
+                  <textarea class="textarea" id="d4-sum" rows="3">好文章是只有你能写的东西：你的视角、你的经历、你对某件事的热情。</textarea>
+                </div>
+                <div class="field">
+                  <label>标签</label>
+                  <div class="chip-picker">
+                    <span class="chip is-on">AI学习</span>
+                    <span class="chip is-on">技术社区</span>
+                    <span class="chip">个人项目</span>
+                    <span class="chip">技术储备</span>
+                    <span class="chip">开源项目</span>
+                    <span class="chip">实用工具</span>
+                    <span class="chip">生活娱乐</span>
+                  </div>
+                  <span class="hint">AI 只从已有标签中选择，你也可以手工修改。</span>
+                </div>
+              </div>
+            </div>
+            <div class="dlg-foot">
+              <span class="dlg-status">保存后可在列表中编辑</span>
+              <button class="btn" type="button">取消</button>
+              <button class="btn is-primary" type="button">保存收藏</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== 阅读设置 ===== -->
+      <div>
+        <p class="stage-label">阅读设置</p>
+        <div class="stage">
+          <div class="dlg" role="dialog">
+            <div class="dlg-head">
+              <h2>阅读设置</h2>
+              <button class="dlg-close" type="button" aria-label="关闭">✕</button>
+            </div>
+            <div class="dlg-body">
+              <div class="stack">
+                <div class="field">
+                  <label>字体</label>
+                  <div class="segmented">
+                    <button type="button" class="is-on">宋体</button>
+                    <button type="button">黑体</button>
+                    <button type="button">楷体</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>字号 <span style="font-weight:400;color:var(--ink-4)">15 px</span></label>
+                  <input class="range" type="range" min="14" max="30" step="1" value="15">
+                </div>
+                <div class="field">
+                  <label>文字颜色</label>
+                  <div class="colors">
+                    <button type="button" style="background:#1f3738" aria-label="墨色"></button>
+                    <button type="button" class="is-on" style="background:#242b27" aria-label="默认"></button>
+                    <button type="button" style="background:#5c6b25" aria-label="橄榄"></button>
+                    <button type="button" style="background:#7a6a5c" aria-label="暖灰"></button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>背景</label>
+                  <div class="swatches">
+                    <button class="swatch is-on" type="button"><i style="background:#fcfcf9"></i>纯白</button>
+                    <button class="swatch" type="button"><i style="background:#e9f0e4"></i>护眼</button>
+                    <button class="swatch" type="button"><i style="background:#f3ead8"></i>纸张</button>
+                    <button class="swatch" type="button"><i style="background:#e4e4e1"></i>Kindle</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="dlg-foot">
+              <button class="btn is-primary" type="button">完成</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== AI 设置 ===== -->
+      <div>
+        <p class="stage-label">AI 设置</p>
+        <div class="stage">
+          <div class="dlg" role="dialog">
+            <div class="dlg-head">
+              <div>
+                <h2>AI 设置</h2>
+                <p>用于生成摘要、挑选标签和整理正文排版。</p>
+              </div>
+              <button class="dlg-close" type="button" aria-label="关闭">✕</button>
+            </div>
+            <div class="dlg-body">
+              <div class="stack">
+                <div class="field">
+                  <label for="d4-api">API 地址前缀</label>
+                  <input class="input" id="d4-api" value="https://api.openai.com/v1">
+                </div>
+                <div class="field">
+                  <label for="d4-key">API Key</label>
+                  <input class="input" id="d4-key" type="password" value="sk-****************">
+                  <span class="hint">本机 Ollama 等本地服务可以留空。</span>
+                </div>
+                <div class="field">
+                  <label for="d4-model">模型</label>
+                  <select class="select" id="d4-model">
+                    <option>gpt-5-mini</option>
+                    <option>qwen3:8b</option>
+                    <option>手动输入模型…</option>
+                  </select>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" checked>
+                  启用 AI 诊断
+                </label>
+              </div>
+            </div>
+            <div class="dlg-foot">
+              <span class="dlg-status">仅在分析时发送标题、层级标题和正文开头片段</span>
+              <button class="btn" type="button">取消</button>
+              <button class="btn is-primary" type="button">保存设置</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== 设置菜单 + 提示浮层 ===== -->
+      <div>
+        <p class="stage-label">设置菜单与提示浮层</p>
+        <div class="stage">
+          <div style="display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap">
+            <div style="position:relative;width:206px;flex:none">
+              <button class="rail-item" type="button" style="border:1px solid var(--rule)">
+                <svg class="rail-ico" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+                <span class="rail-label">设置</span>
+              </button>
+              <div class="popover" style="top:38px; left:0; right:auto; min-width:196px">
+                <div class="popover-label">内容</div>
+                <button type="button">批量收录</button>
+                <hr>
+                <div class="popover-label">阅读</div>
+                <button type="button">阅读设置</button>
+                <hr>
+                <div class="popover-label">连接</div>
+                <button type="button">浏览器插件</button>
+                <button type="button">MCP 设置</button>
+                <button type="button">AI 设置</button>
+                <hr>
+                <div class="popover-label">数据</div>
+                <button type="button">备份与同步</button>
+              </div>
+            </div>
+
+            <div style="position:relative;width:206px;flex:none;padding-top:250px">
+              <div class="popover" style="top:0; left:0; right:auto; min-width:196px">
+                <div class="popover-label">标签</div>
+                <button type="button">添加标签</button>
+                <button type="button">重命名标签</button>
+                <button type="button">删除标签</button>
+                <hr>
+                <div class="popover-label">排序</div>
+                <button type="button">名称<span class="tick">✓</span></button>
+                <button type="button">数量</button>
+                <button type="button">最近使用</button>
+              </div>
+            </div>
+
+            <div style="flex:1;min-width:280px;display:grid;gap:10px;align-content:start">
+              <div class="notice is-ok">
+                <span>✓</span>
+                <div><strong>设置已保存</strong><br>下次分析会使用新模型。</div>
+              </div>
+              <div class="notice is-warn">
+                <span>!</span>
+                <div><strong>AI 设置未完成</strong><br>配置 API 地址与模型后即可自动生成摘要和标签。</div>
+              </div>
+              <div class="notice">
+                <span>!</span>
+                <div><strong>当前文章不在此列表中</strong><br>阅读内容仍然保留。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
