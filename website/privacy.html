@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="了解 PageHub 浏览器扩展与桌面客户端如何处理数据。">
+  <meta name="theme-color" content="#edf2f2">
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+  <title>隐私政策 — PageHub</title>
+  <style>
+    .policy { max-width: 760px; padding-block: 40px 72px; line-height: 1.9; }
+    .policy h1 { font: 500 clamp(36px, 6vw, 52px)/1.3 "Songti SC", SimSun, serif; margin: 0 0 12px; }
+    .policy h2 { font-size: 21px; margin: 36px 0 10px; }
+    .policy p, .policy li { color: #40524e; }
+    .policy ul { padding-left: 1.5em; }
+  </style>
+</head>
+<body>
+  <header class="mast wrap"><a class="brand" href="index.html"><img src="icon.png" width="36" height="36" alt="">PageHub</a><nav aria-label="导航"><a href="index.html">返回首页</a></nav></header>
+  <main class="wrap policy">
+    <h1>隐私政策</h1>
+    <p>更新日期：2026 年 12 月 10 日</p>
+    <p>本政策适用于 PageHub 浏览器扩展及其配套桌面客户端，说明它们如何处理你选择收录的内容和相关设置。</p>
+    <h2>浏览器扩展处理的信息</h2>
+    <p>当你点击扩展图标或使用右键菜单主动收录时，扩展读取当前 HTTP 或 HTTPS 页面的地址、标题、正文及相关页面信息，并通过浏览器的本机消息接口交给本机安装的 PageHub 程序。网页内容可能包含个人信息，具体取决于你选择的页面。扩展不会持续收集你的浏览记录，也不会在后台自动收录页面。</p>
+    <p>扩展需要 activeTab 访问你主动选择的当前页面，需要 scripting 运行扩展内置的页面提取脚本，需要 contextMenus 提供右键收录入口，需要 nativeMessaging 将内容交给本机程序。扩展不运行远程代码。</p>
+    <h2>本地保存与可选功能</h2>
+    <p>PageHub 将收录的内容、笔记、标签及归档图片保存在本机资料库。设置、服务密钥及部分日志也可能保存在本机；阅读位置保存在本机 WebView 存储。删除收藏或使用系统文件管理工具删除资料库时，请同时检查你自行创建的备份及同步副本。</p>
+    <p>如果你主动配置 AI 服务，客户端可能将网页标题、文章标题、正文开头片段、已有标签及你设置的提示词发送给所配置的服务，以生成摘要、选择标签或优化排版。具体发送内容受配置及上下文预算影响。服务提供方如何处理数据受其自身政策约束；使用本地模型时，数据发送至你配置的本地服务。</p>
+    <p>如果你主动配置 WebDAV 或百度网盘同步，客户端会与所选服务传输资料库及相关同步数据。你也可以自行导出备份；备份可能包含敏感内容，部分备份还可能包含服务设置或密钥，请妥善保管。</p>
+    <h2>数据共享与保留</h2>
+    <p>扩展将选定的网页内容发送给本机 PageHub 程序以完成收录。除你主动配置或使用的 AI、云同步、备份或其他服务外，PageHub 不会为了广告或数据销售而将这些内容出售或转交给第三方。你访问的网页、所选服务及你自行安装的其他软件可能分别处理其收到的信息。</p>
+    <p>本地内容通常保留至你在应用中删除或自行移除相关文件；云端副本的保留与删除还取决于你选择的服务和操作。你可以停止使用可选服务、移除扩展，并在检查备份后删除本地资料库。</p>
+    <h2>联系与更新</h2>
+    <p>如对本政策或数据处理有疑问，可通过 <a href="https://github.com/yqjc2003/catch-linger/issues">PageHub GitHub Issues</a> 联系项目维护者。公开提交问题时请勿包含敏感数据。功能或数据处理方式变化时，我们会更新本页面及更新日期。</p>
+  </main>
+  <footer class="wrap"><a class="brand" href="index.html">PageHub</a><span lang="en">All You Need Is Calm.</span></footer>
+</body>
+</html>

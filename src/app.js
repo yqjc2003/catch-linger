@@ -9,6 +9,14 @@ import { repeatsReaderTitle } from './reader-title.mjs';
 import { readerNoticePresentation } from './reader-notice.mjs';
 import { AI_DIAGNOSTICS_PREFERENCE, readAiDiagnosticsPreference, shouldCaptureAiTrace } from './ai-diagnostics-preference.mjs';
 
+const appWindow = window.__TAURI__.window.getCurrentWindow();
+document.querySelector('#window-minimize').addEventListener('click', () => appWindow.minimize());
+document.querySelector('#window-maximize').addEventListener('click', () => appWindow.toggleMaximize());
+document.querySelector('#window-close').addEventListener('click', () => appWindow.close());
+document.querySelectorAll('[data-resize]').forEach((edge) => edge.addEventListener('mousedown', (event) => {
+  if (event.button === 0) appWindow.startResizeDragging(edge.dataset.resize);
+}));
+
 initColumnResize(document.querySelector('.workspace'));
 
 const brand = document.querySelector('.brand-button');

@@ -125,6 +125,19 @@ fn host_matches(host: &str, domain: &str) -> bool {
             .is_some_and(|prefix| prefix.ends_with('.'))
 }
 
+pub fn x_status_id(url: &Url) -> Option<&str> {
+    if !matches!(url.scheme(), "http" | "https")
+        || !matches!(url.host_str(), Some("x.com" | "www.x.com" | "mobile.x.com" | "twitter.com" | "www.twitter.com" | "mobile.twitter.com"))
+    {
+        return None;
+    }
+    let mut parts = url.path_segments()?;
+    let username = parts.next()?;
+    let section = parts.next()?;
+    let id = parts.next()?;
+    (!username.is_empty() && section.eq_ignore_ascii_case("status") && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
 pub fn bilibili_page_kind(url: &Url) -> Option<ContentKind> {
     if !matches!(url.scheme(), "http" | "https")
         || !url.host_str().is_some_and(|host| host_matches(host, "bilibili.com"))

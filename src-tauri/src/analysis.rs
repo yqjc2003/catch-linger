@@ -99,7 +99,12 @@ pub fn normalize_manual_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
     Ok(result)
 }
 
+#[cfg(test)]
 fn extract_page(html: &str, bilibili_opus: bool) -> Result<(String, String), String> {
+    extract_page_with_x(html, bilibili_opus, None)
+}
+
+fn extract_page_with_x(html: &str, bilibili_opus: bool, x_status: Option<&str>) -> Result<(String, String), String> {
     reject_protection_page(html)?;
     let document = Html::parse_document(html);
     let body_selector = Selector::parse("body").unwrap();
@@ -129,7 +134,17 @@ fn extract_page(html: &str, bilibili_opus: bool) -> Result<(String, String), Str
                 })
                 .unwrap_or_default()
         });
-    let body = if bilibili_opus {
+    let body = if let Some(id) = x_status {
+        let posts = document.select(&Selector::parse("article[data-testid='tweet']").unwrap()).collect::<Vec<_>>();
+        let link_selector = Selector::parse("a[href]").unwrap();
+        let time_selector = Selector::parse("time").unwrap();
+        posts.iter().copied().find(|post| post.select(&link_selector).any(|link| {
+            link.select(&time_selector).next().is_some() && link.value().attr("href").is_some_and(|href| {
+                Url::parse("https://x.com/").unwrap().join(href).ok().as_ref()
+                    .and_then(content_kind::x_status_id) == Some(id)
+            })
+        })).or_else(|| (posts.len() == 1).then(|| posts[0]))
+    } else if bilibili_opus {
         [".opus-module-content", "#read-article-holder", "[itemprop='articleBody']", "article:only-of-type"]
             .iter()
             .find_map(|selector| document.select(&Selector::parse(selector).unwrap()).next())
@@ -205,6 +220,9 @@ fn has_article_schema(value: &serde_json::Value) -> bool {
 }
 
 fn page_kind(document: &Html, url: &str) -> ContentKind {
+    if Url::parse(url.trim()).ok().as_ref().and_then(content_kind::x_status_id).is_some() {
+        return ContentKind::Article;
+    }
     if let Some(kind) = Url::parse(url.trim()).ok().as_ref().and_then(content_kind::bilibili_page_kind) {
         return kind;
     }
@@ -827,7 +845,8 @@ fn web_source(html: &str, url: &str, rendered_text: Option<&str>) -> Result<Sour
         });
     }
     if content_type == ContentKind::Article {
-        let (title, body) = extract_page(html, bilibili_kind == Some(ContentKind::Article))?;
+        let parsed_url = Url::parse(url.trim()).ok();
+        let (title, body) = extract_page_with_x(html, bilibili_kind == Some(ContentKind::Article), parsed_url.as_ref().and_then(content_kind::x_status_id))?;
         return Ok(Source {
             deleted: false,
             title,
@@ -1470,6 +1489,23 @@ mod tests {
         let source = web_source(structured, "https://example.com/news/123", None).unwrap();
         assert_eq!(source.content_type, ContentKind::Article);
         assert_eq!(source.body, "一则简讯。");
+    }
+
+    #[test]
+    fn x_status_extracts_target_post_without_replies() {
+        let html = r#"<title>帖子标题</title><main>
+          <article data-testid="tweet"><a href="/other/status/111"><time>早先</time></a><p>前面的帖子</p></article>
+          <article data-testid="tweet"><a href="/poteto/status/2123159537016533493"><time>现在</time></a><div data-testid="tweetText">需要保存的帖子正文</div></article>
+          <article data-testid="tweet"><a href="/reply/status/222"><time>回复</time></a><p>不应保存的评论</p></article>
+        </main>"#;
+        let source = web_source(html, "https://x.com/poteto/status/2123159537016533493?ref=test", None).unwrap();
+        assert_eq!(source.content_type, ContentKind::Article);
+        assert!(source.body.contains("需要保存的帖子正文"));
+        assert!(!source.body.contains("不应保存的评论"));
+        assert!(!source.body.contains("前面的帖子"));
+        assert!(web_source("<title>帖子</title><main>未加载正文</main>", "https://x.com/poteto/status/123", None).is_err());
+        assert_eq!(page_kind(&Html::parse_document(html), "https://x.com/poteto"), ContentKind::Website);
+        assert_eq!(page_kind(&Html::parse_document(html), "https://x.com.example.org/poteto/status/123"), ContentKind::Website);
     }
 
     #[test]

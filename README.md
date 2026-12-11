@@ -25,7 +25,7 @@ pnpm install
 pnpm desktop:dev
 ```
 
-Use **Settings → AI settings** to configure an API URL, key, and model if desired. Use **+** to add a link or write a note. The desktop application must be running for local MCP capture.
+Use **Settings → AI settings** to configure an API URL, key, and model if desired. Use **+** to add a link or write a note. The desktop application must be running for HTTP MCP capture; stdio MCP works independently.
 
 ```sh
 pnpm build                 # Build the desktop executable without an installer

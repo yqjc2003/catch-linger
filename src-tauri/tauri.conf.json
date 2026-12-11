@@ -6,7 +6,7 @@
   "build": { "frontendDist": "../src" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "PageHub", "width": 1100, "height": 760, "minWidth": 680, "minHeight": 480 }],
+    "windows": [{ "title": "PageHub", "width": 1100, "height": 760, "minWidth": 680, "minHeight": 480, "decorations": false }],
     "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' asset: data:; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": { "active": true, "publisher": "PageHub", "targets": ["nsis"], "icon": ["icons/icon.ico"], "windows": { "nsis": { "installerHooks": "./installer-hooks.nsh" } } }

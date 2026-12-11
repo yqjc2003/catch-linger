@@ -1,0 +1,4 @@
+{
+  "extensionName": { "message": "PageHub" },
+  "extensionDescription": { "message": "主动收录时读取当前页面并交给本机 PageHub 客户端处理；配置 AI 时页面内容可能发送给 AI 服务。" }
+}

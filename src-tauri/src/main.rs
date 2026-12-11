@@ -9,15 +9,12 @@ mod baidu_auth;
 mod webdav;
 mod browser_capture;
 mod bulk_sources;
-#[allow(dead_code)]
-mod cloud_merge;
 mod content_kind;
 mod export;
 mod local_mcp;
 mod markdown;
 mod native_capture;
 mod stdio_mcp;
-#[allow(dead_code)]
 mod sync_decision;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::OptionalExtension;

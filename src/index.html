@@ -2,6 +2,15 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PageHub</title><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
 <body>
+<div class="window-resize north" data-resize="North"></div><div class="window-resize south" data-resize="South"></div><div class="window-resize east" data-resize="East"></div><div class="window-resize west" data-resize="West"></div><div class="window-resize north-east" data-resize="NorthEast"></div><div class="window-resize north-west" data-resize="NorthWest"></div><div class="window-resize south-east" data-resize="SouthEast"></div><div class="window-resize south-west" data-resize="SouthWest"></div>
+<header class="window-bar" data-tauri-drag-region>
+  <span class="window-title" data-tauri-drag-region aria-hidden="true"></span>
+  <div class="window-controls">
+    <button id="window-minimize" type="button" aria-label="最小化" title="最小化"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+    <button id="window-maximize" type="button" aria-label="最大化或还原" title="最大化或还原"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button>
+    <button id="window-close" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+  </div>
+</header>
 <div class="workspace">
   <nav id="sidebar" class="sidebar" aria-label="收藏导航">
     <button id="show-library" class="brand-button" type="button"><span class="brand-name">PageHub</span><span class="brand-subtitle" lang="en">All You Need Is Calm.</span></button>

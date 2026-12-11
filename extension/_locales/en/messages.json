@@ -1,0 +1,4 @@
+{
+  "extensionName": { "message": "PageHub" },
+  "extensionDescription": { "message": "Save the current page to the local PageHub app. Configured AI services may receive page content." }
+}
